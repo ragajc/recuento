@@ -857,18 +857,20 @@ async function leeRango(L, img){
    del texto encima del código, leído en varios giros y por votos. Todo queda editable. */
 let tessSpaP = null;
 function cargaTessSpa(){
-  return tessSpaP ||= new Promise((ok,ko)=>{ const go = async()=>{ try { const w = await Tesseract.createWorker('spa', 1, {langPath:'https://cdn.jsdelivr.net/npm/@tesseract.js-data/spa@1.0.0/4.0.0_best_int'}); await w.setParameters({tessedit_pageseg_mode:'6'}); ok(w); } catch(e){ tessSpaP=null; ko(e); } };
+  return tessSpaP ||= new Promise((ok,ko)=>{ const go = async()=>{ try { const w = await Tesseract.createWorker('spa', 1, {langPath:'https://cdn.jsdelivr.net/npm/@tesseract.js-data/spa@1.0.0/4.0.0_best_int'}); await w.setParameters({tessedit_pageseg_mode:'6', tessedit_char_whitelist:''}); ok(w); } catch(e){ tessSpaP=null; ko(e); } };
     if (window.Tesseract) return go(); const s=document.createElement('script'); s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'; s.onload=go; s.onerror=()=>{ tessSpaP=null; ko(new Error('sin OCR')); }; document.head.append(s); });
 }
 function recorteDep(L){
   const w = L.x1 - L.x0; if (!(w > 20)) return null;
-  const sx = L.x0 - .4*w, sy = L.top - 1.4*w, sw = 1.65*w, sh = 1.45*w, sc = Math.min(2, 1400/sw);
+  const W0 = L.src.videoWidth || L.src.naturalWidth || L.src.width, H0 = L.src.videoHeight || L.src.naturalHeight || L.src.height;
+  const sx = Math.max(0, L.x0 - .4*w), sy = Math.max(0, L.top - 1.4*w), sw = Math.min(W0 - sx, L.x1 + .25*w - sx), sh = Math.min(H0 - sy, L.top + .05*w - sy), sc = Math.min(2, 1400/sw);
   const cv = document.createElement('canvas'); cv.width = sw*sc; cv.height = sh*sc;
   const k = cv.getContext('2d'); k.fillStyle='#fff'; k.fillRect(0,0,cv.width,cv.height); k.drawImage(L.src, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
-  return {snap:true, src:cv, x0:.4*w*sc, x1:1.4*w*sc, top:1.4*w*sc};
+  return {snap:true, src:cv, x0:(L.x0-sx)*sc, x1:(L.x1-sx)*sc, top:(L.top-sy)*sc};
 }
 function zonaDep(L, g){
-  const w = L.x1 - L.x0, cx0 = L.x0 - .3*w, cy0 = L.top - 1.25*w, cw = 1.45*w, ch = 1.25*w, sc = 1000/cw;
+  const W0 = L.src.videoWidth || L.src.naturalWidth || L.src.width, H0 = L.src.videoHeight || L.src.naturalHeight || L.src.height;
+  const w = L.x1 - L.x0, cx0 = Math.max(0, L.x0 - .3*w), cy0 = Math.max(0, L.top - 1.25*w), cw = Math.min(W0, L.x1 + .15*w) - cx0, ch = L.top - cy0, sc = 1000/cw;
   const cv = document.createElement('canvas'); cv.width = 1000; cv.height = ch*sc;
   const k = cv.getContext('2d'); k.fillStyle='#fff'; k.fillRect(0,0,cv.width,cv.height);
   k.scale(sc, sc); k.translate(-cx0, -cy0); k.translate(L.x0, L.top); k.rotate(-g*Math.PI/180); k.translate(-L.x0, -L.top); k.drawImage(L.src, 0, 0);
@@ -876,12 +878,13 @@ function zonaDep(L, g){
 }
 function parseDep(txt){
   const L = String(txt||'').split('\n').map(x=>x.trim()).filter(Boolean), o = {};
-  let iT = L.findIndex(x=>/RESERV|ESERVA|SERVA/i.test(x)); if (iT>=0) o.tipo='RESERVA';
-  else { iT = L.findIndex(x=>/DEP|POSIT|OSITO|ESITO/i.test(x)); if (iT>=0) o.tipo='DEPOSITO'; }
+  let iT = L.findIndex(x=>/RESERV|ESERV|SERVA|R[EF]S[EF]R|[ECS]R\s?VA\b|ERVA/i.test(x)); if (iT>=0) o.tipo='RESERVA';
+  else { iT = L.findIndex(x=>/D[EF][PBRF]|POSIT|OSIT|SITO|[EB]SIT/i.test(x)); if (iT>=0) o.tipo='DEPOSITO'; }
+  if (iT>=0 && /\d{1,2}\s*\/\s*\d/.test(L[iT])) iT = -1; // la línea de la fecha no es el tipo
   let iF = -1;
   L.forEach((x,i)=>{ const m = x.match(/(\d{1,2})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(20\d\d)/); if (m && iF<0 && +m[1]>=1 && +m[1]<=31 && +m[2]>=1 && +m[2]<=12) { o.fecha = m[1].padStart(2,'0')+'/'+m[2].padStart(2,'0')+'/'+m[3]; iF = i; } });
   const iP = L.findIndex(x=>/Piez|iezas/i.test(x));
-  if (iP>=0) { const m = L[iP].match(/^\D{0,3}(\d{1,3})\b/) || (iP>0 && L[iP-1].match(/^\D{0,3}(\d{1,3})\s*$/)); if (m && +m[1]>0) o.pzs = m[1]; }
+  if (iP>=0) { const m = L[iP].match(/^\D{0,3}(\d{1,3})\b/) || (iP>0 && L[iP-1].match(/^\D{0,3}(\d{1,3})\s*$/)); if (m && +m[1]>0 && !/^0/.test(m[1])) o.pzs = m[1]; }
   const desde = Math.max(iF, iT) + 1, hasta = iP>=0 ? iP : L.length, cli = [];
   if (desde>0) for (let i=desde; i<hasta; i++) { const t = L[i].toUpperCase().replace(/[^A-ZÁÉÍÓÚÑÜ .,'-]/g,'').replace(/\s+/g,' ').trim(); if (/\d/.test(L[i])) break; if (t.replace(/[^A-ZÁÉÍÓÚÑÜ]/g,'').length >= 2) cli.push(t); }
   if (cli.length) o.cli = cli.join(' ');
@@ -931,7 +934,7 @@ async function depDeFoto(f){
     ponDep(r, votos);
   } catch(e) { SCAN = 'trazas'; toast('No se pudo leer la foto: ' + (e?.message||e)); }
 }
-window.__dep = async (img) => { SCAN='dep'; LAST=null; const r = await decodeSource(img, img.naturalWidth, img.naturalHeight, false); SCAN='trazas'; if (typeof r!=='string') return null; const z = recorteDep(LAST); return {code:r, votos: await leeDep(z, {}, [0,4,-4,8,-8])}; }; // para pruebas
+window.__parseDep = parseDep; window.__dep = async (img) => { SCAN='dep'; LAST=null; const r = await decodeSource(img, img.naturalWidth, img.naturalHeight, false); SCAN='trazas'; if (typeof r!=='string') return null; const z = recorteDep(LAST); return {code:r, votos: await leeDep(z, {}, [0,4,-4,8,-8])}; }; // para pruebas
 function leido(v){
   D.code = String(v).replace(/\D/g,''); $('code').value = D.code;
   try { navigator.vibrate?.(80); } catch {}
