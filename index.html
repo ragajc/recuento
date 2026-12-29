@@ -699,7 +699,7 @@ async function bucle(){
     if (v.readyState >= 2 && v.videoWidth) {
       LAST = null; const r = await decodeSource(v, v.videoWidth, v.videoHeight, true).catch(()=>null);
       if (!scanning) break;
-      if (typeof r === 'string') { const rec = LAST && recorteRango(LAST); leido(r); cerrarCamara(); if (rec) { toast('Etiqueta leída. Leyendo el rango…', true); leeRango(null, rec); } else { sinRango(); toast('Etiqueta leída. Elige el rango.', true); } break; }
+      if (typeof r === 'string') { const rec = LAST && recorteRango(LAST); leido(r); cerrarCamara(); if (rec) { toast('Etiqueta leída. Leyendo el rango…', true); leeRango(rec); } else { sinRango(); toast('Etiqueta leída. Elige el rango.', true); } break; }
       if (r?.otro) $('cammsg').textContent = 'Leído ' + r.otro + ': no parece una etiqueta Trazas';
     }
     await new Promise(ok=>setTimeout(ok,120));
@@ -724,29 +724,53 @@ function cargaTess(){
     s.onload=async()=>{ try { const w = await Tesseract.createWorker('eng', 1, {langPath:'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int'}); await w.setParameters({tessedit_char_whitelist:'0123456789', tessedit_pageseg_mode:'6'}); ok(w); } catch(e){ tessP=null; ko(e); } };
     s.onerror=()=>{ tessP=null; ko(new Error('sin OCR')); }; document.head.append(s); });
 }
+// Copia de la zona de la etiqueta alrededor del rango (vale aunque la cámara se cierre después).
+// Región: desde 0,3 anchos de código a la izquierda hasta 0,7 a la derecha del inicio del código, y 0,8 anchos por encima.
 function recorteRango(L){
-  // zona encima del código: desde un poco a la izquierda hasta 60 % de su ancho, y tan alta como 0,75 veces su ancho
-  const w = L.x1 - L.x0, x = Math.max(0, L.x0 - .15*w), y = Math.max(0, L.top - .75*w), cw = .75*w, ch = L.top - y;
-  if (ch < 10) return null;
-  const sc = Math.min(2, 400/cw), cv = document.createElement('canvas'); cv.width = cw*sc; cv.height = ch*sc;
-  const cx = cv.getContext('2d'); cx.fillStyle='#fff'; cx.fillRect(0,0,cv.width,cv.height); cx.drawImage(L.src, x, y, cw, ch, 0, 0, cv.width, cv.height);
+  const w = L.x1 - L.x0; if (!(w > 20)) return null;
+  const sw = w, sh = .9*w, sx = L.x0 - .3*w, sy = L.top - .8*w, sc = Math.min(2, 800/sw);
+  const cv = document.createElement('canvas'); cv.width = sw*sc; cv.height = sh*sc;
+  const cx = cv.getContext('2d'); cx.fillStyle='#fff'; cx.fillRect(0,0,cv.width,cv.height); cx.drawImage(L.src, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+  return {snap:true, src:cv, x0:.3*cv.width, x1:1.3*cv.width, top:.8*cv.width};
+}
+// Un intento: zona encima del inicio del código, girada g grados alrededor de su esquina, ampliada a 400 px de ancho.
+function zonaRango(L, g, ancho){
+  const w = L.x1 - L.x0, cx0 = L.x0 - .1*w, cy0 = L.top - .45*w, cw = (.1+ancho)*w, ch = .45*w, sc = 400/cw;
+  const cv = document.createElement('canvas'); cv.width = 400; cv.height = ch*sc;
+  const k = cv.getContext('2d'); k.fillStyle='#fff'; k.fillRect(0,0,cv.width,cv.height);
+  k.scale(sc, sc); k.translate(-cx0, -cy0); k.translate(L.x0, L.top); k.rotate(-g*Math.PI/180); k.translate(-L.x0, -L.top); k.drawImage(L.src, 0, 0);
   return cv;
 }
-async function rangoDeImagen(img){
-  const w = await cargaTess(), r = await w.recognize(img, {}, {blocks:true});
-  const lineas = (r.data.blocks||[]).flatMap(b=>b.paragraphs.flatMap(p=>p.lines)).map(l=>({t:l.text.trim(), c:l.confidence}));
-  const c = lineas.filter(l => /^[1-5]$/.test(l.t) && l.c >= 60).sort((a,b)=>b.c-a.c)[0];
-  return c ? +c.t : null;
+// El rango es un número suelto (1-5) en la línea justo encima de otra con 3 o más cifras (el «4435»).
+// Solo se acepta si el lector está muy seguro y ningún intento dice otro número; si no, «?».
+async function rangoDeImagen(L){
+  const w = await cargaTess(), votos = {};
+  const intentos = [[0,.55],[0,.35],[6,.55],[-6,.55],[12,.55],[-12,.55],[6,.35],[-6,.35],[12,.35],[-12,.35]];
+  for (const [g, an] of intentos) {
+    const r = await w.recognize(zonaRango(L, g, an), {}, {blocks:true});
+    const lin = (r.data.blocks||[]).flatMap(b=>b.paragraphs.flatMap(p=>p.lines)).map(l=>({t:l.text.replace(/\s/g,''), y:l.bbox.y0, s:l.words.flatMap(x=>x.symbols)}));
+    for (let i=0; i<lin.length-1; i++) {
+      const l = lin[i];
+      if (/^[1-5]$/.test(l.t) && l.s.length===1 && l.s[0].confidence >= 90 && lin.slice(i+1).some(m => m.y > l.y && /^\d{3,}$/.test(m.t))) votos[l.t] = (votos[l.t]||0) + 1;
+    }
+    const k = Object.keys(votos);
+    if (k.length > 1) return null;                 // dos lecturas distintas: duda
+    if (k.length === 1 && votos[k[0]] >= 2) return +k[0];
+  }
+  const k = Object.keys(votos);
+  return k.length === 1 ? +k[0] : null;
 }
+window.__rango = (img, L) => rangoDeImagen({src:img, ...L}); // para pruebas
 function sinRango(){ D.rango = null; snap(); render(); } // lectura nueva: el rango anterior no vale hasta leerlo o elegirlo (JC 29-12)
 async function leeRango(L, img){
   sinRango();
   try {
-    const cv = img || (L && recorteRango(L)); if (!cv) { toast('Etiqueta leída. No veo el rango: elígelo a mano.'); return; }
-    const codeAntes = D.code, rg = await rangoDeImagen(cv);
+    const Z = img ? {src:img, x0:.3*img.naturalWidth, x1:1.3*img.naturalWidth, top:.8*img.naturalWidth} : L && (L.snap ? L : recorteRango(L));
+    if (!Z) { toast('Etiqueta leída. No veo el rango: elígelo a mano.'); return; }
+    const codeAntes = D.code, rg = await rangoDeImagen(Z);
     if (D.code !== codeAntes) return;
     if (rg) { D.rango = rg; snap(); render(); toast('Etiqueta leída. Rango ' + rg + ' leído de la etiqueta: compruébalo.', true); }
-    else toast('Etiqueta leída. No pude leer el rango: elígelo a mano.');
+    else toast('Etiqueta leída. Rango no claro: elígelo a mano.');
   } catch { toast('Etiqueta leída. El lector de rango no cargó: elige el rango a mano.'); }
 }
 function leido(v){
@@ -835,8 +859,8 @@ const valido=d=>d.length>=12&&d.slice(4,7)==='000'&&+d.slice(2,4)>=1&&+d.slice(2
 let st=null, run=true, bd=null, zx=null;
 document.getElementById('x').onclick=()=>{fin();window.close();history.back();};
 function fin(){run=false;st&&st.getTracks().forEach(t=>t.stop());}
-function recorte(box){ try{ const w=box.x1-box.x0, x=Math.max(0,box.x0-.15*w), y=Math.max(0,box.top-.75*w), cw=.75*w, ch=box.top-y; if(ch<10) return null;
-  const sc=Math.min(2,400/cw), c=document.createElement('canvas'); c.width=cw*sc; c.height=ch*sc; const k=c.getContext('2d'); k.fillStyle='#fff'; k.fillRect(0,0,c.width,c.height); k.drawImage(v,x,y,cw,ch,0,0,c.width,c.height); return c.toDataURL('image/jpeg',.9); }catch(e){ return null; } }
+function recorte(box){ try{ const w=box.x1-box.x0; if(!(w>20)) return null; const sw=w, sh=.9*w, sx=box.x0-.3*w, sy=box.top-.8*w;
+  const sc=Math.min(2,800/sw), c=document.createElement('canvas'); c.width=sw*sc; c.height=sh*sc; const k=c.getContext('2d'); k.fillStyle='#fff'; k.fillRect(0,0,c.width,c.height); k.drawImage(v,sx,sy,sw,sh,0,0,c.width,c.height); return c.toDataURL('image/jpeg',.92); }catch(e){ return null; } }
 function enviar(code, box){
   const d={tipo:'recuento-scan',code,t:Date.now(),img:box?recorte(box):null};
   try{localStorage.setItem(KEY,JSON.stringify(d));}catch(e){}
