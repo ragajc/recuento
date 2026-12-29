@@ -135,6 +135,8 @@ td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-
 .grp{font:700 15px "Barlow Condensed",sans-serif;background:var(--card);border-radius:8px;padding:4px 10px;margin:10px 0 0}
 .chips button:disabled{opacity:.4}
 /* compacto: todo Contar en una pantalla de móvil */
+.partinfo{margin:6px 0 0;padding:6px 10px;border-radius:10px;background:#f4f1ec;font-size:15px;line-height:1.35;text-align:center}
+.partinfo .sample{font-size:12px;color:#a15c00;margin-top:2px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 header{padding:max(6px,env(safe-area-inset-top)) 10px 0}
 .top h1{font:700 19px/1.2 "Barlow Condensed",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -211,6 +213,7 @@ input.code{height:46px;margin-top:6px!important}
   <p class="hint" id="preview"></p>
   <div class="nota"><textarea id="nota" rows="1" placeholder="Nota (opcional)" aria-label="Nota"></textarea><button class="sec" id="b-dictar" type="button">Dictar</button></div>
   <button class="big save" id="b-save" disabled>Guardar conteo</button>
+  <div id="partinfo" class="partinfo" hidden></div>
   <p class="hint" id="hint"></p>
 
   <div class="last"><h2>Últimos conteos</h2><div id="ultimos"></div></div>
@@ -437,6 +440,16 @@ function pintaLote(){
   $('b-save').disabled = !ok;
   const pr = $('preview');
   if (p && !p.error && D.rango && pz>0 && S.stock) { const id = lotePyme(D.rango,p), st = stockDe(id)??0, n2 = contadoDe(id)+pz; pr.innerHTML = `Al guardar: contado ${n2} · diferencia <b style="color:${difColor(n2-st)}">${dif(n2-st)}</b>`; } else pr.textContent = '';
+  // Bajo «Guardar conteo»: de esta partida, contados, stock PYME y faltan/sobran (JC 29-12)
+  const pi = $('partinfo');
+  if (p && !p.error && D.rango) {
+    const id = lotePyme(D.rango, p), n = contadoDe(id), st = S.stock ? stockDe(id) : null, d = st===null ? null : n - st;
+    pi.innerHTML = !S.stock ? `<b>${esc(id)}</b> · contados <b>${n}</b> · sin stock de PYME cargado`
+      : st===null ? `<b>${esc(id)}</b> · contados <b>${n}</b> · <span style="color:var(--bad,#b42318)">no está en el stock de PYME</span>`
+      : `<b>${esc(id)}</b> · contados <b>${n}</b> · stock PYME <b>${st}</b> · <b style="color:${difColor(d)}">${d<0 ? 'faltan ' + (-d) : d>0 ? 'sobran ' + d : 'cuadrado'}</b>`
+      + (S.stock?.archivo && /prueba/i.test(S.stock.archivo) ? `<div class="sample">Stock de PRUEBA (recuento 2025), no el actual.</div>` : '');
+    pi.hidden = false;
+  } else pi.hidden = true;
   $('hint').textContent = !D.local ? 'Elige el local arriba.' : !D.lado ? 'Elige el lado arriba.' : !D.fila ? 'Pon la fila arriba.' : !D.rango ? 'Elige el rango.' : !p ? 'Escanea o teclea la etiqueta.' : p.error ? '' : !(pz>0) ? 'Teclea las piezas.' : '';
 }
 /* Pestaña Contado: ¿esto lo he contado ya? */
