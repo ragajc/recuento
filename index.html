@@ -135,6 +135,16 @@ td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-
 #cres .lote{margin-top:8px}
 .grp{font:700 15px "Barlow Condensed",sans-serif;background:var(--card);border-radius:8px;padding:4px 10px;margin:10px 0 0}
 .chips button:disabled{opacity:.4}
+/* Depósitos: otro color (JC 29-12) */
+body.dep{--ham:#1d4e89;--ham2:#2f6db5}
+.vista{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:4px 0 6px}
+.vista button{height:30px;border-radius:9px;border:1px solid rgba(255,255,255,.5);background:transparent;color:inherit;font:600 15px Barlow,system-ui,sans-serif}
+.vista button[aria-pressed=true]{background:#fff;color:var(--ham)}
+.depcard{border:2px solid var(--ham);border-radius:12px;padding:6px;margin:0 0 6px;background:var(--card)}
+.depf{display:grid;grid-template-columns:1.3fr 1fr 1.3fr .8fr;gap:5px;margin-top:6px}
+.depf input,.depf select{height:34px;border:1px solid var(--line);border-radius:8px;padding:0 6px;font:15px Barlow,system-ui,sans-serif;background:var(--bg);color:var(--ink);min-width:0}
+.depf .ancho{grid-column:1/-1}
+.row .dp{font-size:12px;color:var(--ham)}
 /* compacto: todo Contar en una pantalla de móvil */
 .partinfo{margin:6px 0 0;padding:6px 10px;border-radius:10px;background:#f4f1ec;font-size:15px;line-height:1.35;text-align:center}
 .partinfo .tp{font-size:12px;color:#6b5b4b;margin-bottom:1px}
@@ -179,6 +189,7 @@ input.code{height:46px;margin-top:6px!important}
 <body>
 <header><div class="wrap">
   <div class="top"><h1>Recuento de jamones</h1><div class="mode" id="mode">Cargando…</div></div>
+  <div class="vista" id="vista" role="group" aria-label="Qué se cuenta"><button data-v="partidas" aria-pressed="true">Partidas</button><button data-v="depositos" aria-pressed="false">Depósitos</button></div>
   <div class="pos">
     <div><label for="local" class="sr">Local</label><select id="local"></select></div>
     <div><span id="l-lado" class="sr">Lado</span><div class="lado" id="lado" role="group" aria-labelledby="l-lado"><button data-lado="Izq" aria-pressed="false">Izq</button><button data-lado="Dcha" aria-pressed="false">Dcha</button></div></div>
@@ -193,6 +204,17 @@ input.code{height:46px;margin-top:6px!important}
 
 <main class="wrap">
 <section id="p-contar">
+  <div class="depcard" id="depcard" hidden>
+    <div class="scanrow"><button class="big" id="b-depscan">Escanear depósito</button><button class="sec" id="b-depfoto">Foto</button></div>
+    <input type="file" id="f-depfoto" accept="image/*" capture="environment" hidden>
+    <div class="depf">
+      <select id="d-tipo" aria-label="Depósito o reserva"><option value="">Tipo…</option><option>DEPOSITO</option><option>RESERVA</option></select>
+      <input id="d-num" inputmode="numeric" autocomplete="off" placeholder="Nº" aria-label="Número de depósito">
+      <input id="d-fecha" autocomplete="off" placeholder="Fecha" aria-label="Fecha del depósito">
+      <input id="d-pzs" inputmode="numeric" autocomplete="off" placeholder="Pzs" aria-label="Piezas en la etiqueta">
+      <input id="d-cli" autocomplete="off" placeholder="Cliente" aria-label="Cliente" class="ancho">
+    </div>
+  </div>
   <span class="lbl" id="l-rango">Rango</span>
   <div class="rangos" id="rangos" role="group" aria-labelledby="l-rango"></div>
 
@@ -282,7 +304,7 @@ const LS = 'recuento-jamones-v1';
 
 /* ---------- estado ---------- */
 let S = {cfg:null, stock:null, conteos:[]};   // datos guardados
-let D = {rango:null, code:'', piezas:'', local:'', lado:'', fila:'', tab:'contar', lf:'todo', q:'', filtro:'todos', flocal:'', abierto:''}; // borrador
+let D = {vista:'partidas', dep:{tipo:'',num:'',fecha:'',cli:'',pzs:''}, rango:null, code:'', piezas:'', local:'', lado:'', fila:'', tab:'contar', lf:'todo', q:'', filtro:'todos', flocal:'', abierto:''}; // borrador
 let modo = 'local';
 
 /* ---------- lectura de la etiqueta ---------- */
@@ -300,7 +322,8 @@ function parse(raw){
 const lotePyme = (r,p) => r && p && !p.error ? r + '.' + p.lote : '';
 
 /* ---------- cálculo ---------- */
-function actuales(){ return S.cfg ? S.conteos.filter(c => c.recuento === S.cfg.recuento) : []; }
+const esDepV = () => D.vista === 'depositos';
+function actuales(){ return S.cfg ? S.conteos.filter(c => c.recuento === S.cfg.recuento && ((c.modo||'partida') === 'deposito') === esDepV()) : []; }
 function resumen(){
   const loc = D.flocal;
   const st = new Map();
@@ -407,6 +430,9 @@ async function nuevoRecuento(){
 
 /* ---------- pintado ---------- */
 function render(){
+  document.body.classList.toggle('dep', esDepV()); $('depcard').hidden = !esDepV();
+  for (const b of $('vista').children) b.setAttribute('aria-pressed', b.dataset.v===D.vista);
+  for (const [k,id] of [['tipo','d-tipo'],['num','d-num'],['fecha','d-fecha'],['cli','d-cli'],['pzs','d-pzs']]) if (document.activeElement !== $(id)) $(id).value = D.dep[k]||'';
   for (const t of ['contar','lista','stock']) { $('p-'+t).hidden = D.tab!==t; $('t-'+t).setAttribute('aria-selected', D.tab===t); }
   $('p-res').hidden = D.tab!=='stock';
   $('rangos').innerHTML = RANGOS.map(r => `<button data-r="${r}" aria-pressed="${D.rango===r}">${r}</button>`).join('');
@@ -419,7 +445,8 @@ function contadoDe(id){ return actuales().filter(c=>c.lotePyme===id).reduce((a,c
 const dif = d => d===0 ? '0' : (d>0?'+':'−') + Math.abs(d);
 const difColor = d => d===0 ? 'var(--ok)' : d<0 ? 'var(--warn)' : 'var(--bad)';
 const meter = (s, n) => `<div class="meter"><div><b>${s}</b><span>stock PYME</span></div><div><b>${n}</b><span>contado</span></div><div><b style="color:${difColor(n-s)}">${dif(n-s)}</b><span>${n===s?'cuadrado':n<s?'faltan':'sobran'}</span></div></div>`;
-function pintaLote(){
+function pintaLote(){ const S0 = S.stock; if (esDepV()) S.stock = null; try { pintaLote0(); } finally { S.stock = S0; } }
+function pintaLote0(){
   const p = parse(D.code), el = $('lote');
   let h = '';
   if (!p) h = `<div class="k">Partida</div><div class="v" style="color:var(--soft)">—</div><div class="det">Elige rango y escanea la etiqueta.</div>`;
@@ -438,10 +465,11 @@ function pintaLote(){
   }
   el.innerHTML = h; el.className = 'lote' + (p && !p.error && D.rango ? ' ok' : '');
   const pz = +D.piezas;
-  const ok = p && !p.error && D.rango && Number.isInteger(pz) && pz > 0 && D.local && D.lado && D.fila;
+  const depOk = !esDepV() || !!(D.dep.num || D.dep.cli);
+  const ok = p && !p.error && D.rango && Number.isInteger(pz) && pz > 0 && D.local && D.lado && D.fila && depOk;
   $('b-save').disabled = !ok;
   // El propio botón dice qué falta (JC 29-12: salía desactivado sin saber por qué)
-  const falta = [!D.local&&'local', !D.lado&&'lado', !D.fila&&'fila', !D.rango&&'rango', (!p||p.error)&&'etiqueta', !(Number.isInteger(pz)&&pz>0)&&'piezas'].filter(Boolean);
+  const falta = [!depOk&&'depósito', !D.local&&'local', !D.lado&&'lado', !D.fila&&'fila', !D.rango&&'rango', (!p||p.error)&&'etiqueta', !(Number.isInteger(pz)&&pz>0)&&'piezas'].filter(Boolean);
   $('b-save').textContent = ok ? 'Guardar conteo' : 'Falta: ' + falta.join(', ');
   const pr = $('preview');
   if (p && !p.error && D.rango && pz>0 && S.stock) { const id = lotePyme(D.rango,p), st = stockDe(id)??0, n2 = contadoDe(id)+pz; pr.innerHTML = `Al guardar: contado ${n2} · diferencia <b style="color:${difColor(n2-st)}">${dif(n2-st)}</b>`; } else pr.textContent = '';
@@ -449,7 +477,7 @@ function pintaLote(){
   const pi = $('partinfo');
   if (p && !p.error && D.rango) {
     const id = lotePyme(D.rango, p), n = contadoDe(id), st = S.stock ? stockDe(id) : null, d = st===null ? null : n - st, tp = tipoDe(id);
-    pi.innerHTML = (tp ? `<div class="tp">${esc(tp)}</div>` : '') + ( !S.stock ? `<b>${esc(id)}</b> · contados <b>${n}</b> · sin stock de PYME cargado`
+    pi.innerHTML = (tp ? `<div class="tp">${esc(tp)}</div>` : '') + ( esDepV() ? `<b>${esc(id)}</b> · contadas en depósitos: <b>${n}</b>` : !S.stock ? `<b>${esc(id)}</b> · contados <b>${n}</b> · sin stock de PYME cargado`
       : st===null ? `<b>${esc(id)}</b> · contados <b>${n}</b> · <span style="color:var(--bad,#b42318)">no está en el stock de PYME</span>`
       : `<b>${esc(id)}</b> · contados <b>${n}</b> · stock PYME <b>${st}</b> · <b style="color:${difColor(d)}">${d<0 ? 'faltan ' + (-d) : d>0 ? 'sobran ' + d : 'cuadrado'}</b>`
       ) + (S.stock?.archivo && /prueba/i.test(S.stock.archivo) ? `<div class="sample">Stock de PRUEBA (recuento 2025), no el actual.</div>` : '');
@@ -506,7 +534,7 @@ function pintaUltimos(){
 const hora = ts => new Date(ts).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
 const fecha = ts => new Date(ts).toLocaleString('es-ES',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 function filaConteo(c, corto){
-  return `<div class="row${corto?' c':''}"><div><div class="t">${esc(c.lotePyme)}</div><div class="s">${hora(c.ts)}${corto?'':` · ${esc(c.local||'sin local')} · ${esc(c.lado||'')} · fila ${esc(c.fila||'—')}`} · ${esc(c.codigo)}</div>${c.nota?`<div class="nt">${esc(c.nota)}</div>`:''}</div><div class="n">${c.piezas}</div><button class="del" data-del="${esc(c.id)}" aria-label="Borrar conteo">×</button></div>`;
+  return `<div class="row${corto?' c':''}"><div>${c.modo==='deposito'?`<div class="dp">${esc(c.depTipo||'')} ${esc(c.depNum||'')} · ${esc(c.depCliente||'')}</div>`:''}<div class="t">${esc(c.lotePyme)}</div><div class="s">${hora(c.ts)}${corto?'':` · ${esc(c.local||'sin local')} · ${esc(c.lado||'')} · fila ${esc(c.fila||'—')}`} · ${esc(c.codigo)}</div>${c.nota?`<div class="nt">${esc(c.nota)}</div>`:''}</div><div class="n">${c.piezas}</div><button class="del" data-del="${esc(c.id)}" aria-label="Borrar conteo">×</button></div>`;
 }
 function pintaRes(){
   if (D.tab!=='stock') return;
@@ -649,8 +677,11 @@ function zxDecode(canvas){
   const {Z, r} = zx;
   try { const bmp = new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(canvas))); const res = r.decodeWithState(bmp); zxPts = res.getResultPoints().map(q=>[q.getX(),q.getY()]); return res.getText(); } catch { return null; } finally { r.reset(); }
 }
+let SCAN = 'trazas'; // 'dep' = etiqueta de depósito/reserva (EAN 0 000000 0nnnnn)
+const esDepCode = v => { const d = String(v||'').replace(/\D/g,''); return d.length >= 12 && /^0{5,}\d+$/.test(d); };
+const esBueno = v => SCAN==='dep' ? esDepCode(v) : !!(parse(v) && !parse(v).error);
 async function bdDetect(d, src){
-  try { const res = await d.detect(src), g = res.find(x=>parse(x.rawValue) && !parse(x.rawValue).error); if (g) { const b=g.boundingBox; LAST={src, x0:b.x, x1:b.x+b.width, top:b.y}; return g.rawValue; } return res[0] ? {otro:res[0].rawValue} : null; } catch { return null; }
+  try { const res = await d.detect(src), g = res.find(x=>esBueno(x.rawValue)); if (g) { const b=g.boundingBox; LAST={src, x0:b.x, x1:b.x+b.width, top:b.y}; return g.rawValue; } return res[0] ? {otro:res[0].rawValue} : null; } catch { return null; }
 }
 async function decodeSource(src, w, h, crop){
   const d = await detector();
@@ -681,7 +712,7 @@ async function decodeZX(src, w, h, crop){
     cv.width=W*sc; cv.height=H*sc; cx.save(); cx.fillStyle='#fff'; cx.fillRect(0,0,cv.width,cv.height);
     cx.translate(cv.width/2,cv.height/2); cx.rotate(a); cx.drawImage(src, w*x, h*y, sw, sh, -sw*sc/2, -sh*sc/2, sw*sc, sh*sc); cx.restore();
     const v = zxDecode(cv);
-    if (v) { if (parse(v) && !parse(v).error) { const xs=(zxPts||[]).map(q=>q[0]), ys=(zxPts||[]).map(q=>q[1]); if (xs.length>1) { const x0=Math.min(...xs), x1=Math.max(...xs); const sc=cv.width/(Math.abs((w*ww)*Math.cos(g*Math.PI/180))+Math.abs((h*hh)*Math.sin(g*Math.PI/180))); LAST = g===0 ? {src, x0:x0/sc+w*x, x1:x1/sc+w*x, top:(Math.min(...ys)-(x1-x0)*.12)/sc+h*y} : {src:cv, x0, x1, top:Math.min(...ys)-(x1-x0)*.12}; } return v; } return {otro:v}; }
+    if (v) { if (esBueno(v)) { const xs=(zxPts||[]).map(q=>q[0]), ys=(zxPts||[]).map(q=>q[1]); if (xs.length>1) { const x0=Math.min(...xs), x1=Math.max(...xs); const sc=cv.width/(Math.abs((w*ww)*Math.cos(g*Math.PI/180))+Math.abs((h*hh)*Math.sin(g*Math.PI/180))); LAST = g===0 ? {src, x0:x0/sc+w*x, x1:x1/sc+w*x, top:(Math.min(...ys)-(x1-x0)*.12)/sc+h*y} : {src:cv, x0, x1, top:Math.min(...ys)-(x1-x0)*.12}; } return v; } return {otro:v}; }
   }
   return null;
 }
@@ -700,7 +731,7 @@ async function abrirCamara(){
       throw e2; }); }
     clearTimeout(aviso);
   } catch(e) {
-    $('cam').hidden = true;
+    $('cam').hidden = true; SCAN = 'trazas';
     toast(e?.name==='NotAllowedError' ? 'Chrome no tiene permiso para la cámara: toca el candado junto a la dirección → Permisos → Cámara → Permitir. Mientras, usa «Foto».' : e?.name==='Timeout' ? 'La cámara no responde. Cierra otras apps que la usen (cámara, WhatsApp) y vuelve a probar; mientras, usa «Foto».' : 'No se pudo abrir la cámara (' + (e?.name||'') + '): ' + (e?.message||e) + '. Usa «Foto».');
     return;
   }
@@ -717,7 +748,7 @@ async function bucle(){
     if (v.readyState >= 2 && v.videoWidth) {
       LAST = null; const r = await decodeSource(v, v.videoWidth, v.videoHeight, true).catch(()=>null);
       if (!scanning) break;
-      if (typeof r === 'string') { await rangoEnVivo(r); break; }
+      if (typeof r === 'string') { if (SCAN==='dep') await depEnVivo(r); else await rangoEnVivo(r); break; }
       if (r?.otro) $('cammsg').textContent = 'Leído ' + r.otro + ': no parece una etiqueta Trazas';
     }
     await new Promise(ok=>setTimeout(ok,120));
@@ -747,7 +778,7 @@ async function rangoEnVivo(code){
   if (rg) { D.rango = rg; snap(); render(); toast('Etiqueta leída. Rango ' + rg + ' leído de la etiqueta: compruébalo.', true); }
   else toast(seguia ? 'Etiqueta leída. Rango no claro: elígelo a mano.' : 'Etiqueta leída. Elige el rango.', true);
 }
-function cerrarCamara(){ scanning = false; stream?.getTracks().forEach(t=>t.stop()); stream = null; $('video').srcObject = null; $('cam').hidden = true; }
+function cerrarCamara(){ SCAN = 'trazas'; scanning = false; stream?.getTracks().forEach(t=>t.stop()); stream = null; $('video').srcObject = null; $('cam').hidden = true; }
 async function leerFoto(f){
   toast('Buscando el código en la foto…', true);
   try {
@@ -821,6 +852,86 @@ async function leeRango(L, img){
     else toast('Etiqueta leída. Rango no claro: elígelo a mano.');
   } catch { toast('Etiqueta leída. El lector de rango no cargó: elige el rango a mano.'); }
 }
+/* ---------- etiqueta de DEPÓSITO / RESERVA ----------
+   El nº sale del código de barras (0 000000 022255 → 22255). Tipo, fecha, cliente y piezas,
+   del texto encima del código, leído en varios giros y por votos. Todo queda editable. */
+let tessSpaP = null;
+function cargaTessSpa(){
+  return tessSpaP ||= new Promise((ok,ko)=>{ const go = async()=>{ try { const w = await Tesseract.createWorker('spa', 1, {langPath:'https://cdn.jsdelivr.net/npm/@tesseract.js-data/spa@1.0.0/4.0.0_best_int'}); await w.setParameters({tessedit_pageseg_mode:'6'}); ok(w); } catch(e){ tessSpaP=null; ko(e); } };
+    if (window.Tesseract) return go(); const s=document.createElement('script'); s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'; s.onload=go; s.onerror=()=>{ tessSpaP=null; ko(new Error('sin OCR')); }; document.head.append(s); });
+}
+function recorteDep(L){
+  const w = L.x1 - L.x0; if (!(w > 20)) return null;
+  const sx = L.x0 - .4*w, sy = L.top - 1.4*w, sw = 1.65*w, sh = 1.45*w, sc = Math.min(2, 1400/sw);
+  const cv = document.createElement('canvas'); cv.width = sw*sc; cv.height = sh*sc;
+  const k = cv.getContext('2d'); k.fillStyle='#fff'; k.fillRect(0,0,cv.width,cv.height); k.drawImage(L.src, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+  return {snap:true, src:cv, x0:.4*w*sc, x1:1.4*w*sc, top:1.4*w*sc};
+}
+function zonaDep(L, g){
+  const w = L.x1 - L.x0, cx0 = L.x0 - .3*w, cy0 = L.top - 1.25*w, cw = 1.45*w, ch = 1.25*w, sc = 1000/cw;
+  const cv = document.createElement('canvas'); cv.width = 1000; cv.height = ch*sc;
+  const k = cv.getContext('2d'); k.fillStyle='#fff'; k.fillRect(0,0,cv.width,cv.height);
+  k.scale(sc, sc); k.translate(-cx0, -cy0); k.translate(L.x0, L.top); k.rotate(-g*Math.PI/180); k.translate(-L.x0, -L.top); k.drawImage(L.src, 0, 0);
+  return cv;
+}
+function parseDep(txt){
+  const L = String(txt||'').split('\n').map(x=>x.trim()).filter(Boolean), o = {};
+  let iT = L.findIndex(x=>/RESERV|ESERVA|SERVA/i.test(x)); if (iT>=0) o.tipo='RESERVA';
+  else { iT = L.findIndex(x=>/DEP|POSIT|OSITO|ESITO/i.test(x)); if (iT>=0) o.tipo='DEPOSITO'; }
+  let iF = -1;
+  L.forEach((x,i)=>{ const m = x.match(/(\d{1,2})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(20\d\d)/); if (m && iF<0 && +m[1]>=1 && +m[1]<=31 && +m[2]>=1 && +m[2]<=12) { o.fecha = m[1].padStart(2,'0')+'/'+m[2].padStart(2,'0')+'/'+m[3]; iF = i; } });
+  const iP = L.findIndex(x=>/Piez|iezas/i.test(x));
+  if (iP>=0) { const m = L[iP].match(/^\D{0,3}(\d{1,3})\b/) || (iP>0 && L[iP-1].match(/^\D{0,3}(\d{1,3})\s*$/)); if (m && +m[1]>0) o.pzs = m[1]; }
+  const desde = Math.max(iF, iT) + 1, hasta = iP>=0 ? iP : L.length, cli = [];
+  if (desde>0) for (let i=desde; i<hasta; i++) { const t = L[i].toUpperCase().replace(/[^A-ZÁÉÍÓÚÑÜ .,'-]/g,'').replace(/\s+/g,' ').trim(); if (/\d/.test(L[i])) break; if (t.replace(/[^A-ZÁÉÍÓÚÑÜ]/g,'').length >= 2) cli.push(t); }
+  if (cli.length) o.cli = cli.join(' ');
+  return o;
+}
+async function leeDep(L, votos, giros){
+  const w = await cargaTessSpa(); votos ||= {};
+  for (const g of giros) {
+    const o = parseDep((await w.recognize(zonaDep(L, g))).data.text);
+    for (const k of ['tipo','fecha','cli','pzs']) if (o[k]) { (votos[k] ||= {}); votos[k][o[k]] = (votos[k][o[k]]||0) + 1; }
+    if (['tipo','fecha','cli','pzs'].every(k => votos[k] && Math.max(...Object.values(votos[k])) >= 2)) break;
+  }
+  return votos;
+}
+function ganador(v, corto){ if (!v) return ''; const e = Object.entries(v).sort((a,b)=>b[1]-a[1] || (corto ? a[0].length-b[0].length : b[0].length-a[0].length)); return e[0][0]; } // empate: cliente el más largo, piezas el más corto
+function ponDep(code, votos){
+  D.dep = {num: String(code).replace(/\D/g,'').replace(/^0+/,''), tipo: ganador(votos.tipo), fecha: ganador(votos.fecha), cli: ganador(votos.cli), pzs: ganador(votos.pzs, true)};
+  D.code = ''; $('code').value = ''; D.piezas = D.dep.pzs || ''; $('piezas').value = D.piezas; sinRango();
+  snap(); render();
+  const falta = ['tipo','fecha','cli','pzs'].filter(k=>!D.dep[k]).map(k=>({tipo:'tipo',fecha:'fecha',cli:'cliente',pzs:'piezas'}[k]));
+  toast(`Depósito ${D.dep.num} leído${falta.length ? '. No pude leer: ' + falta.join(', ') + ' (complétalo a mano)' : ''}. Compruébalo y escanea ahora la etiqueta del jamón.`, true);
+}
+async function depEnVivo(code){
+  const v = $('video'); try { navigator.vibrate?.(60); } catch {}
+  $('cammsg').textContent = 'Depósito leído. No muevas: leyendo la etiqueta…';
+  const votos = {}, primero = LAST && recorteDep(LAST);
+  try {
+    await Promise.race([cargaTessSpa(), new Promise((_,ko)=>setTimeout(()=>ko(new Error('lento')), 8000))]);
+    if (primero) await leeDep(primero, votos, [0,4,-4]);
+    const fin = Date.now() + 2500;
+    while (scanning && Date.now() < fin && !['tipo','fecha','cli','pzs'].every(k => votos[k] && Math.max(...Object.values(votos[k])) >= 2)) {
+      LAST = null; const r2 = await decodeSource(v, v.videoWidth, v.videoHeight, true).catch(()=>null);
+      if (r2 === code && LAST) { const z = recorteDep(LAST); if (z) await leeDep(z, votos, [0]); } else await new Promise(ok=>setTimeout(ok,60));
+    }
+  } catch {}
+  cerrarCamara(); ponDep(code, votos);
+}
+async function depDeFoto(f){
+  toast('Buscando el código del depósito en la foto…', true);
+  try {
+    const url = URL.createObjectURL(f), img = new Image(); img.src = url; await img.decode();
+    SCAN = 'dep'; LAST = null; const r = await decodeSource(img, img.naturalWidth, img.naturalHeight, false); SCAN = 'trazas';
+    URL.revokeObjectURL(url);
+    if (typeof r !== 'string') { toast('No encuentro el código del depósito en la foto. Prueba más cerca.'); return; }
+    toast('Depósito leído. Leyendo la etiqueta…', true);
+    const z = LAST && recorteDep(LAST), votos = z ? await leeDep(z, {}, [0,4,-4,8,-8]).catch(()=>({})) : {};
+    ponDep(r, votos);
+  } catch(e) { SCAN = 'trazas'; toast('No se pudo leer la foto: ' + (e?.message||e)); }
+}
+window.__dep = async (img) => { SCAN='dep'; LAST=null; const r = await decodeSource(img, img.naturalWidth, img.naturalHeight, false); SCAN='trazas'; if (typeof r!=='string') return null; const z = recorteDep(LAST); return {code:r, votos: await leeDep(z, {}, [0,4,-4,8,-8])}; }; // para pruebas
 function leido(v){
   D.code = String(v).replace(/\D/g,''); $('code').value = D.code;
   try { navigator.vibrate?.(80); } catch {}
@@ -851,8 +962,8 @@ async function descargar(nombre, data){
 const hoy = () => { const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
 
 /* ---------- borrador que sobrevive a recargas ---------- */
-function snap(){ try { localStorage.setItem(LS+'-draft', JSON.stringify({rango:D.rango, code:D.code, piezas:D.piezas, local:D.local, lado:D.lado, fila:D.fila, tab:D.tab})); } catch {} }
-function restore(o){ if (!o) return; Object.assign(D, {rango:RANGOS.includes(o.rango)?o.rango:null, code:o.code||'', piezas:o.piezas||'', local:LOCALES.includes(o.local)?o.local:'', lado:o.lado||'', fila:o.fila||'', tab:['contar','lista','stock'].includes(o.tab)?o.tab:'contar'}); $('code').value=D.code; $('piezas').value=D.piezas; $('local').value=D.local; $('fila').value=D.fila; }
+function snap(){ try { localStorage.setItem(LS+'-draft', JSON.stringify({vista:D.vista, dep:D.dep, rango:D.rango, code:D.code, piezas:D.piezas, local:D.local, lado:D.lado, fila:D.fila, tab:D.tab})); } catch {} }
+function restore(o){ if (!o) return; if (o.vista==='depositos') D.vista='depositos'; if (o.dep) D.dep = {...D.dep, ...o.dep}; Object.assign(D, {rango:RANGOS.includes(o.rango)?o.rango:null, code:o.code||'', piezas:o.piezas||'', local:LOCALES.includes(o.local)?o.local:'', lado:o.lado||'', fila:o.fila||'', tab:['contar','lista','stock'].includes(o.tab)?o.tab:'contar'}); $('code').value=D.code; $('piezas').value=D.piezas; $('local').value=D.local; $('fila').value=D.fila; }
 $('local').innerHTML = '<option value="">Local…</option>' + LOCALES.map(l=>`<option>${l}</option>`).join('');
 try { restore(JSON.parse(localStorage.getItem(LS+'-draft'))); } catch {}
 
@@ -938,6 +1049,11 @@ async function leer(){
 $('b-cancel').addEventListener('click', cerrarCamara);
 $('b-torch').addEventListener('click', async () => { const tr = stream?.getVideoTracks()[0]; if (!tr) return; const on = !tr.getSettings().torch; try { await tr.applyConstraints({advanced:[{torch:on}]}); } catch {} });
 $('b-foto').addEventListener('click', () => $('f-foto').click());
+$('vista').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b || b.dataset.v===D.vista) return; D.vista = b.dataset.v; D.code=''; $('code').value=''; sinRango(); snap(); render(); });
+for (const [k,id] of [['tipo','d-tipo'],['num','d-num'],['fecha','d-fecha'],['cli','d-cli'],['pzs','d-pzs']]) $(id).addEventListener(id==='d-tipo'?'change':'input', e => { D.dep[k] = e.target.value; if (k==='pzs' && !D.piezas) { D.piezas = e.target.value.replace(/\D/g,''); $('piezas').value = D.piezas; } snap(); pintaLote(); });
+$('b-depscan').addEventListener('click', () => { cargaTessSpa().catch(()=>{}); SCAN = 'dep'; abrirCamara(); });
+$('b-depfoto').addEventListener('click', () => $('f-depfoto').click());
+$('f-depfoto').addEventListener('change', e => { const f = e.target.files[0]; e.target.value=''; if (f) depDeFoto(f); });
 $('f-foto').addEventListener('change', e => { const f = e.target.files[0]; e.target.value=''; if (f) leerFoto(f); });
 $('b-save').addEventListener('click', async () => {
   if (rec) { try { rec.stop(); } catch {} }
@@ -947,7 +1063,8 @@ $('b-save').addEventListener('click', async () => {
   const id = lotePyme(D.rango, p);
   const rep = actuales().find(c => c.codigo === p.digits);
   if (rep && !(await pregunta(`Esta misma etiqueta ya se usó a las ${hora(rep.ts)} (${rep.piezas} piezas, ${rep.local||'sin local'} ${rep.lado||''} fila ${rep.fila||'—'}). Puede que ese bastidor ya esté contado. ¿Guardar igualmente?`, 'Guardar igualmente'))) return;
-  const c = await guardarConteo({recuento:S.cfg.recuento, local:D.local, lado:D.lado, fila:D.fila, nota:$('nota').value.trim(), rango:D.rango, lotePyme:id, codigo:p.digits, piezas:pz, ts:Date.now()});
+  const extra = esDepV() ? {modo:'deposito', depNum:D.dep.num, depTipo:D.dep.tipo, depFecha:D.dep.fecha, depCliente:D.dep.cli, depPiezas:D.dep.pzs} : {};
+  const c = await guardarConteo({...extra, recuento:S.cfg.recuento, local:D.local, lado:D.lado, fila:D.fila, nota:$('nota').value.trim(), rango:D.rango, lotePyme:id, codigo:p.digits, piezas:pz, ts:Date.now()});
   if (!c) return;
   D.code=''; D.piezas=''; $('code').value=''; $('piezas').value=''; $('nota').value=''; snap(); render();
   toast(`Guardado: ${pz} piezas en ${id}`, false, () => borrarConteo(c.id));
