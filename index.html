@@ -699,7 +699,7 @@ async function bucle(){
     if (v.readyState >= 2 && v.videoWidth) {
       LAST = null; const r = await decodeSource(v, v.videoWidth, v.videoHeight, true).catch(()=>null);
       if (!scanning) break;
-      if (typeof r === 'string') { const rec = LAST && recorteRango(LAST); leido(r); cerrarCamara(); if (rec) { toast('Etiqueta leída. Leyendo el rango…', true); leeRango(null, rec); } else toast('Etiqueta leída. Elige el rango.', true); break; }
+      if (typeof r === 'string') { const rec = LAST && recorteRango(LAST); leido(r); cerrarCamara(); if (rec) { toast('Etiqueta leída. Leyendo el rango…', true); leeRango(null, rec); } else { sinRango(); toast('Etiqueta leída. Elige el rango.', true); } break; }
       if (r?.otro) $('cammsg').textContent = 'Leído ' + r.otro + ': no parece una etiqueta Trazas';
     }
     await new Promise(ok=>setTimeout(ok,120));
@@ -738,7 +738,9 @@ async function rangoDeImagen(img){
   const c = lineas.filter(l => /^[1-5]$/.test(l.t) && l.c >= 60).sort((a,b)=>b.c-a.c)[0];
   return c ? +c.t : null;
 }
+function sinRango(){ D.rango = null; snap(); render(); } // lectura nueva: el rango anterior no vale hasta leerlo o elegirlo (JC 29-12)
 async function leeRango(L, img){
+  sinRango();
   try {
     const cv = img || (L && recorteRango(L)); if (!cv) { toast('Etiqueta leída. No veo el rango: elígelo a mano.'); return; }
     const codeAntes = D.code, rg = await rangoDeImagen(cv);
@@ -806,7 +808,7 @@ function recibeEscaneo(d){
   if (D.tab!=='contar') { D.tab='contar'; snap(); render(); }
   leido(d.code);
   if (d.img) { toast('Etiqueta leída. Leyendo el rango…', true); const im=new Image(); im.onload=()=>leeRango(null, im); im.onerror=()=>toast('Etiqueta leída. Elige el rango a mano.'); im.src=d.img; }
-  else toast('Etiqueta leída en vivo. Elige el rango.', true);
+  else { sinRango(); toast('Etiqueta leída en vivo. Elige el rango.', true); }
 }
 window.addEventListener('message', e => { if (e.origin === location.origin) recibeEscaneo(e.data); });
 window.addEventListener('storage', e => { if (e.key===SCAN_KEY && e.newValue) { try { recibeEscaneo(JSON.parse(e.newValue)); } catch {} } });
