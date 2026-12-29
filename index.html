@@ -109,6 +109,8 @@ td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-
 #cam video{flex:1;width:100%;object-fit:cover;min-height:0}
 #cam .guide{position:absolute;left:8%;right:8%;top:38%;height:24%;border:3px solid rgba(255,255,255,.85);border-radius:12px;box-shadow:0 0 0 100vmax rgba(0,0,0,.35);pointer-events:none}
 #cam .guide::after{content:"";position:absolute;left:4%;right:4%;top:50%;height:2px;background:#ff3b30}
+#cam.txt .guide{left:5%;right:5%;top:18%;height:34%;border-color:#4da3ff}
+#cam.txt .guide::after{display:none}
 #cam .bar2{position:absolute;left:0;right:0;bottom:0;padding:14px 16px calc(14px + env(safe-area-inset-bottom));display:flex;gap:10px;background:linear-gradient(transparent,rgba(0,0,0,.7))}
 #cam .bar2 button{flex:1;height:54px;border-radius:14px;border:0;font:700 19px "Barlow Condensed",sans-serif}
 #cam .msg{position:absolute;top:calc(14px + env(safe-area-inset-top));left:16px;right:16px;color:#fff;text-align:center;font-size:16px;text-shadow:0 1px 3px #000}
@@ -738,9 +740,11 @@ async function abrirCamara(){
   const v = $('video'); v.srcObject = stream; v.muted = true; v.setAttribute('playsinline',''); await Promise.race([v.play().catch(()=>{}), new Promise(ok=>setTimeout(ok,2500))]);
   const tr = stream.getVideoTracks()[0];
   try { const cap = tr.getCapabilities?.(); $('b-torch').hidden = !cap?.torch; if (cap?.torch) tr.applyConstraints({advanced:[{torch:true}]}).catch(()=>{}); if (cap?.focusMode?.includes('continuous')) tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{}); } catch {}
-  $('cammsg').textContent = 'Centra el código de barras en el recuadro';
+  scanning = true;
+  if (SCAN==='dep') { $('cam').classList.add('txt'); $('cammsg').textContent = 'Encuadra en el recuadro azul el texto de la etiqueta, de DEPÓSITO/RESERVA hasta Kg (el código de barras, fuera)'; depTexto(); return; }
+  $('cam').classList.remove('txt'); $('cammsg').textContent = 'Centra el código de barras en el recuadro';
   if (!(await detector())) cargaZX().catch(()=>{});
-  cargaTess().catch(()=>{}); scanning = true; bucle();
+  cargaTess().catch(()=>{}); bucle();
 }
 async function bucle(){
   const v = $('video');
@@ -778,7 +782,7 @@ async function rangoEnVivo(code){
   if (rg) { D.rango = rg; snap(); render(); toast('Etiqueta leída. Rango ' + rg + ' leído de la etiqueta: compruébalo.', true); }
   else toast(seguia ? 'Etiqueta leída. Rango no claro: elígelo a mano.' : 'Etiqueta leída. Elige el rango.', true);
 }
-function cerrarCamara(){ SCAN = 'trazas'; scanning = false; stream?.getTracks().forEach(t=>t.stop()); stream = null; $('video').srcObject = null; $('cam').hidden = true; }
+function cerrarCamara(){ SCAN = 'trazas'; $('cam').classList.remove('txt'); scanning = false; stream?.getTracks().forEach(t=>t.stop()); stream = null; $('video').srcObject = null; $('cam').hidden = true; }
 async function leerFoto(f){
   toast('Buscando el código en la foto…', true);
   try {
@@ -905,7 +909,7 @@ function ponDep(code, votos){
   D.code = ''; $('code').value = ''; D.piezas = D.dep.pzs || ''; $('piezas').value = D.piezas; sinRango();
   snap(); render();
   const falta = ['tipo','fecha','cli','pzs'].filter(k=>!D.dep[k]).map(k=>({tipo:'tipo',fecha:'fecha',cli:'cliente',pzs:'piezas'}[k]));
-  toast(`Depósito ${D.dep.num} leído${falta.length ? '. No pude leer: ' + falta.join(', ') + ' (complétalo a mano)' : ''}. Compruébalo y escanea ahora la etiqueta del jamón.`, true);
+  toast(`${D.dep.tipo==='RESERVA'?'Reserva':'Depósito'}${D.dep.num?' '+D.dep.num:''} leído${falta.length ? '. No pude leer: ' + falta.join(', ') + ' (complétalo a mano)' : ''}. Compruébalo y escanea ahora la etiqueta del jamón.`, true);
 }
 async function depEnVivo(code){
   const v = $('video'); try { navigator.vibrate?.(60); } catch {}
@@ -921,6 +925,53 @@ async function depEnVivo(code){
     }
   } catch {}
   cerrarCamara(); ponDep(code, votos);
+}
+// Depósitos en vivo (JC 29-12): sin código de barras. Se lee el texto dentro del recuadro azul, fotograma a fotograma,
+// y cada dato se da por bueno con 2 lecturas iguales. Máximo 15 s; lo que no salga se teclea.
+function recuadroVideo(g){
+  const v = $('video'), rv = v.getBoundingClientRect(), rg = $('cam').querySelector('.guide').getBoundingClientRect();
+  const vw = v.videoWidth, vh = v.videoHeight, s = Math.max(rv.width/vw, rv.height/vh), ox = (rv.width - vw*s)/2, oy = (rv.height - vh*s)/2;
+  const sx = Math.max(0, (rg.left - rv.left - ox)/s), sy = Math.max(0, (rg.top - rv.top - oy)/s);
+  const sw = Math.min(vw - sx, rg.width/s), sh = Math.min(vh - sy, rg.height/s), sc = 1000/sw;
+  const cv = document.createElement('canvas'); cv.width = 1000; cv.height = Math.round(sh*sc);
+  const k = cv.getContext('2d'); k.drawImage(v, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+  if (!g) return cv;
+  const c2 = document.createElement('canvas'); c2.width = cv.width; c2.height = cv.height; const k2 = c2.getContext('2d');
+  k2.fillStyle = '#fff'; k2.fillRect(0,0,c2.width,c2.height); k2.translate(c2.width/2, c2.height/2); k2.rotate(-g*Math.PI/180); k2.drawImage(cv, -cv.width/2, -cv.height/2);
+  return c2;
+}
+// Si el texto no da las piezas, se busca la palabra «Piezas» y se lee solo con dígitos el número que tiene a su izquierda (el de la reserva sale tenue).
+async function piezasJunto(cv, rd){
+  const ws = (rd.blocks||[]).flatMap(b=>b.paragraphs||[]).flatMap(p=>p.lines||[]).flatMap(l=>l.words||[]);
+  const pz = ws.find(x=>/iez|Piez|ezas/i.test(x.text)); if (!pz) return '';
+  const b = pz.bbox, h = b.y1 - b.y0, y0 = Math.max(0, b.y0 - 1.6*h), x1 = Math.max(10, b.x0 - .3*h);
+  const trozo = filtro => { const c = document.createElement('canvas'); c.width = x1; c.height = b.y1 + .1*h - y0; const k = c.getContext('2d'); k.filter = filtro; k.drawImage(cv, 0, y0, c.width, c.height, 0, 0, c.width, c.height); return c; };
+  const num = t => (t.split('\n').map(x=>x.replace(/\s/g,'')).find(x=>/^\d{1,3}$/.test(x) && !/^0/.test(x)) || '');
+  // tres lecturas distintas; solo vale si al menos dos coinciden (mejor vacío que un número equivocado)
+  const [spa, dig] = [await cargaTessSpa(), await cargaTess()];
+  const r = [num((await spa.recognize(trozo('none'))).data.text), num((await spa.recognize(trozo('grayscale(1) contrast(1.6)'))).data.text), num((await dig.recognize(trozo('none'))).data.text)];
+  return r.find((x,i)=>x && r.indexOf(x)!==i) || '';
+}
+const DEPK = ['tipo','fecha','cli','pzs'], seguro = (votos,k) => votos[k] && Math.max(...Object.values(votos[k])) >= 2;
+async function depTexto(){
+  const v = $('video'), votos = {}, giros = [0,3,-3];
+  try {
+    const w = await Promise.race([cargaTessSpa(), new Promise((_,ko)=>setTimeout(()=>ko(new Error('lento')), 15000))]);
+    const inicio = Date.now(); let n = 0, visto = 0;
+    while (scanning && Date.now() - inicio < 15000 && !DEPK.every(k=>seguro(votos,k))) {
+      if (!(v.readyState >= 2 && v.videoWidth)) { await new Promise(ok=>setTimeout(ok,100)); continue; }
+      const cvx = recuadroVideo(giros[n++ % giros.length]); const rd = (await w.recognize(cvx, {}, {text:true, blocks:true})).data; const o = parseDep(rd.text);
+      if (!o.pzs) { const p = await piezasJunto(cvx, rd).catch(()=>''); if (p) o.pzs = p; }
+      if (!scanning) break;
+      for (const k of DEPK) if (o[k]) { (votos[k] ||= {}); votos[k][o[k]] = (votos[k][o[k]]||0) + 1; }
+      if (DEPK.some(k=>o[k])) visto ||= Date.now();
+      const ok = DEPK.filter(k=>seguro(votos,k)), nom = {tipo:'tipo',fecha:'fecha',cli:'cliente',pzs:'piezas'};
+      $('cammsg').textContent = visto ? 'No muevas. Leído: ' + (ok.map(k=>nom[k]).join(', ') || '…') + (ok.length < 4 ? ' · falta: ' + DEPK.filter(k=>!ok.includes(k)).map(k=>nom[k]).join(', ') : '') : 'Encuadra el texto de la etiqueta en el recuadro azul';
+      if (visto && ok.length >= 3 && Date.now() - visto > 6000) break; // casi todo seguro: no hacer esperar más
+    }
+  } catch {}
+  if (!scanning) return; // cancelado
+  cerrarCamara(); ponDep('', votos);
 }
 async function depDeFoto(f){
   toast('Buscando el código del depósito en la foto…', true);
