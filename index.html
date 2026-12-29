@@ -671,13 +671,18 @@ async function abrirCamara(){
   if (!navigator.mediaDevices?.getUserMedia) { toast('Este navegador no da acceso a la cámara. Usa «Foto».'); return; }
   $('cam').hidden = false; $('cammsg').textContent = 'Abriendo la cámara…';
   try {
-    stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080}}, audio:false});
+    // Algunos móviles se quedan colgados con resolución alta: si en 5 s no hay cámara, se pide sin resolución.
+    const pide = (c, ms) => Promise.race([navigator.mediaDevices.getUserMedia({video:c, audio:false}), new Promise((_,ko)=>setTimeout(()=>ko(Object.assign(new Error('tiempo'),{name:'Timeout'})), ms))]);
+    const aviso = setTimeout(()=>{ $('cammsg').textContent = 'Si sale un aviso de permiso, pulsa Permitir…'; }, 2500);
+    try { stream = await pide({facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080}}, 5000); }
+    catch(e1) { if (e1?.name==='NotAllowedError') throw e1; $('cammsg').textContent = 'Probando la cámara de otra forma…'; stream = await pide({facingMode:'environment'}, 8000).catch(()=>pide(true, 8000)); }
+    clearTimeout(aviso);
   } catch(e) {
     $('cam').hidden = true;
-    toast(e?.name==='NotAllowedError' ? 'La cámara en vivo no está disponible aquí. Usa «Foto», que abre la cámara del móvil.' : 'No se pudo abrir la cámara: ' + (e?.message||e));
+    toast(e?.name==='NotAllowedError' ? 'Chrome no tiene permiso para la cámara: toca el candado junto a la dirección → Permisos → Cámara → Permitir. Mientras, usa «Foto».' : e?.name==='Timeout' ? 'La cámara no responde. Cierra otras apps que la usen (cámara, WhatsApp) y vuelve a probar; mientras, usa «Foto».' : 'No se pudo abrir la cámara (' + (e?.name||'') + '): ' + (e?.message||e) + '. Usa «Foto».');
     return;
   }
-  const v = $('video'); v.srcObject = stream; await v.play().catch(()=>{});
+  const v = $('video'); v.srcObject = stream; v.muted = true; v.setAttribute('playsinline',''); await Promise.race([v.play().catch(()=>{}), new Promise(ok=>setTimeout(ok,2500))]);
   const tr = stream.getVideoTracks()[0];
   try { const cap = tr.getCapabilities?.(); $('b-torch').hidden = !cap?.torch; if (cap?.torch) tr.applyConstraints({advanced:[{torch:true}]}).catch(()=>{}); if (cap?.focusMode?.includes('continuous')) tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{}); } catch {}
   $('cammsg').textContent = 'Centra el código de barras en el recuadro';
