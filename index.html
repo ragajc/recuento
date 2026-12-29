@@ -675,7 +675,11 @@ async function abrirCamara(){
     const pide = (c, ms) => Promise.race([navigator.mediaDevices.getUserMedia({video:c, audio:false}), new Promise((_,ko)=>setTimeout(()=>ko(Object.assign(new Error('tiempo'),{name:'Timeout'})), ms))]);
     const aviso = setTimeout(()=>{ $('cammsg').textContent = 'Si sale un aviso de permiso, pulsa Permitir…'; }, 2500);
     try { stream = await pide({facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080}}, 5000); }
-    catch(e1) { if (e1?.name==='NotAllowedError') throw e1; $('cammsg').textContent = 'Probando la cámara de otra forma…'; stream = await pide({facingMode:'environment'}, 8000).catch(()=>pide(true, 8000)); }
+    catch(e1) { if (e1?.name==='NotAllowedError') throw e1; $('cammsg').textContent = 'Probando la cámara de otra forma…'; stream = await pide({facingMode:'environment'}, 8000).catch(()=>pide(true, 8000)).catch(async e2 => {
+      // último intento: cada cámara del móvil por su identificador, empezando por las traseras
+      const devs = (await navigator.mediaDevices.enumerateDevices().catch(()=>[])).filter(d=>d.kind==='videoinput').sort((a,b)=>/back|rear|tras|environment/i.test(b.label)-/back|rear|tras|environment/i.test(a.label));
+      for (const d of devs) { try { return await pide({deviceId:{exact:d.deviceId}}, 6000); } catch {} }
+      throw e2; }); }
     clearTimeout(aviso);
   } catch(e) {
     $('cam').hidden = true;
