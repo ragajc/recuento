@@ -119,6 +119,7 @@ td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-
 .modal .acts button{flex:1}
 #toast{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));max-width:520px;margin:0 auto;background:var(--ink);color:var(--bg);border-radius:14px;padding:12px 14px;display:flex;gap:12px;align-items:center;z-index:25}
 #toast[hidden]{display:none}
+#toast{pointer-events:none} #toast button{pointer-events:auto} /* el aviso no tapa Guardar */
 #toast span{flex:1}
 #toast button{background:none;border:1px solid currentColor;color:inherit;border-radius:10px;height:40px;padding:0 12px}
 .sample{font-size:13px;color:var(--soft)}
@@ -936,6 +937,8 @@ $('b-torch').addEventListener('click', async () => { const tr = stream?.getVideo
 $('b-foto').addEventListener('click', () => $('f-foto').click());
 $('f-foto').addEventListener('change', e => { const f = e.target.files[0]; e.target.value=''; if (f) leerFoto(f); });
 $('b-save').addEventListener('click', async () => {
+  if (rec) { try { rec.stop(); } catch {} }
+  D.piezas = $('piezas').value.replace(/\D/g,''); // por si el teclado de voz dejó el campo sin avisar
   const p = parse(D.code), pz = +D.piezas;
   if (!p || p.error || !D.rango || !(pz>0)) return;
   const id = lotePyme(D.rango, p);
@@ -969,7 +972,7 @@ $('b-dictar').addEventListener('click', () => {
   const base = $('nota').value;
   rec.onresult = e => { const t = [...e.results].map(x=>x[0].transcript).join(' '); $('nota').value = (base ? base + ' ' : '') + t; };
   rec.onerror = e => { toast(e.error==='not-allowed' ? 'El micrófono no está permitido aquí: usa el micrófono del teclado.' : 'No se pudo dictar: usa el micrófono del teclado.'); };
-  rec.onend = () => { rec = null; $('b-dictar').setAttribute('aria-pressed','false'); $('b-dictar').textContent = 'Dictar'; };
+  rec.onend = () => { rec = null; $('b-dictar').setAttribute('aria-pressed','false'); $('b-dictar').textContent = 'Dictar'; pintaLote(); };
   try { rec.start(); $('b-dictar').setAttribute('aria-pressed','true'); $('b-dictar').textContent = 'Parar'; } catch { rec = null; toast('No se pudo dictar: usa el micrófono del teclado.'); }
 });
 $('tundo').addEventListener('click', () => { tundo?.(); tundo=null; $('toast').hidden = true; });
