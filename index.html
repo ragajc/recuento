@@ -214,7 +214,7 @@ input.code{height:46px;margin-top:6px!important}
       <input id="d-num" inputmode="numeric" autocomplete="off" placeholder="Nº" aria-label="Número de depósito">
       <input id="d-fecha" autocomplete="off" placeholder="Fecha" aria-label="Fecha del depósito">
       <input id="d-pzs" inputmode="numeric" autocomplete="off" placeholder="Pzs" aria-label="Piezas en la etiqueta">
-      <input id="d-cli" autocomplete="off" placeholder="Cliente" aria-label="Cliente" class="ancho">
+      <input id="d-cli" list="dl-cli" autocomplete="off" placeholder="Cliente" aria-label="Cliente" class="ancho"><datalist id="dl-cli"></datalist>
     </div>
   </div>
   <span class="lbl" id="l-rango">Rango</span>
@@ -368,9 +368,38 @@ function llamar(accion, datos){
     .then(r => r.json()).then(r => { if (!r.ok) throw new Error(r.error); return r; });
 }
 function aplica(r){
+  if (Array.isArray(r.clientes)) ponClientes(r.clientes);
   servidor = {cfg:r.cfg, stock:r.stock, conteos:r.conteos};
   mezcla(); ultimo = Date.now(); lsSave(); estadoModo(); render();
 }
+// Clientes de depósitos (lista provisional de PYME en la pestaña «Clientes» de la hoja, JC 29-12).
+// El nombre leído en la etiqueta solo se acepta si casa claramente con uno de la lista; si no, el campo queda en blanco
+// y al teclear se autocompleta contra la lista.
+let CLIENTES = (()=>{ try { return JSON.parse(localStorage.getItem('recuento-clientes')||'[]'); } catch { return []; } })();
+function ponClientes(l){
+  CLIENTES = l; try { localStorage.setItem('recuento-clientes', JSON.stringify(l)); } catch {}
+  const dl = $('dl-cli'); if (!dl) return; dl.textContent = '';
+  for (const n of l) { const o = document.createElement('option'); o.value = n; dl.append(o); }
+}
+const SOBRA = new Set(['SL','SLU','SA','SAU','CB','S','L','U','A','B','C','DE','DEL','LA','Y']);
+const tokCli = t => String(t||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Z0-9 ]/g,' ').split(/\s+/).filter(x=>x && !SOBRA.has(x));
+function lev(a, b){ const m = a.length, n = b.length; let p = Array.from({length:n+1},(_,j)=>j);
+  for (let i=1;i<=m;i++){ const q=[i]; for (let j=1;j<=n;j++) q[j]=Math.min(p[j]+1,q[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1)); p=q; } return p[n]; }
+function cubre(A, B){ // qué parte de las letras de A está en B (cada palabra con su mejor pareja)
+  let tot = 0, bien = 0;
+  for (const a of A) { if (a.length < 2) continue; const best = Math.max(0, ...B.map(b => 1 - lev(a,b)/Math.max(a.length,b.length))); tot += a.length; bien += a.length*(best >= .6 ? best : 0); }
+  return tot ? bien/tot : 0;
+}
+function casaCliente(leido){
+  const L = tokCli(leido); if (!L.length || !CLIENTES.length) return '';
+  const vistos = new Map();
+  for (const c of CLIENTES) { const k = tokCli(c).join(' '); if (k && !vistos.has(k)) vistos.set(k, c); }
+  // a: cuánto de lo leído está en el nombre; b: cuánto del nombre se ha leído. Vale si se lee casi todo el nombre (aunque haya basura alrededor)
+  // o si lo leído es casi todo del nombre y cubre al menos la mitad (etiqueta con el nombre más corto que en PYME).
+  const pts = [...vistos].map(([k,c]) => { const C = k.split(' '), a = cubre(L,C), b = cubre(C,L); return [c, (b >= .75 || (a >= .8 && b >= .5)) ? (a+b)/2 : 0]; }).sort((x,y)=>y[1]-x[1]);
+  return pts[0][1] > 0 && pts[0][1] - (pts[1]?.[1]||0) >= .1 ? pts[0][0] : '';
+}
+window.__casa = casaCliente; window.__ponClientes = ponClientes;
 function mezcla(){
   if (!servidor) return;
   const bajas = new Set(cola.filter(o=>o.tipo==='baja').map(o=>o.id));
@@ -910,7 +939,7 @@ function parseDep(txt){
 async function leeDep(L, votos, giros){
   const w = await cargaTessSpa(); votos ||= {};
   for (const g of giros) {
-    const o = parseDep((await w.recognize(zonaDep(L, g))).data.text);
+    const o = parseDep((await w.recognize(zonaDep(L, g))).data.text); o.cli = casaCliente(o.cli);
     for (const k of ['tipo','fecha','cli','pzs']) if (o[k]) { (votos[k] ||= {}); votos[k][o[k]] = (votos[k][o[k]]||0) + 1; }
     if (['tipo','fecha','cli','pzs'].every(k => votos[k] && Math.max(...Object.values(votos[k])) >= 2)) break;
   }
@@ -978,6 +1007,7 @@ async function depTexto(){
     const lee = async w => {
       const cvx = recuadroVideo(giros[n++ % giros.length]);
       const rd = (await w.recognize(cvx, {}, {text:true, blocks:true})).data, o = parseDep(rd.text);
+      o.cli = casaCliente(o.cli);
       if (!o.pzs && scanning) { const p = await piezasJunto(cvx, rd).catch(()=>''); if (p) { o.pzs = p; o.debil = true; } }
       return o;
     };
@@ -1193,7 +1223,7 @@ $('b-copy').addEventListener('click', async () => { try { await navigator.clipbo
 $('b-nuevo').addEventListener('click', async () => { if (await pregunta('Empezar un recuento nuevo deja este guardado aparte y arranca con cero conteos. Se mantiene el stock cargado (puedes cargar otro). ¿Seguro?', 'Empezar nuevo')) { await nuevoRecuento(); toast('Recuento nuevo empezado.', true); } });
 document.addEventListener('keydown', e => { if (e.key==='Escape') { if (!$('cam').hidden) cerrarCamara(); } });
 
-render(); if (esDepV()) precargaDep();
+ponClientes(CLIENTES); render(); if (esDepV()) precargaDep();
 arranque();
 }
 </script>
