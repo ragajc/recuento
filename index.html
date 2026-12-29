@@ -691,7 +691,7 @@ async function abrirCamara(){
   try { const cap = tr.getCapabilities?.(); $('b-torch').hidden = !cap?.torch; if (cap?.torch) tr.applyConstraints({advanced:[{torch:true}]}).catch(()=>{}); if (cap?.focusMode?.includes('continuous')) tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{}); } catch {}
   $('cammsg').textContent = 'Centra el código de barras en el recuadro';
   if (!(await detector())) cargaZX().catch(()=>{});
-  scanning = true; bucle();
+  cargaTess().catch(()=>{}); scanning = true; bucle();
 }
 async function bucle(){
   const v = $('video');
@@ -699,11 +699,35 @@ async function bucle(){
     if (v.readyState >= 2 && v.videoWidth) {
       LAST = null; const r = await decodeSource(v, v.videoWidth, v.videoHeight, true).catch(()=>null);
       if (!scanning) break;
-      if (typeof r === 'string') { const rec = LAST && recorteRango(LAST); leido(r); cerrarCamara(); if (rec) { toast('Etiqueta leída. Leyendo el rango…', true); leeRango(rec); } else { sinRango(); toast('Etiqueta leída. Elige el rango.', true); } break; }
+      if (typeof r === 'string') { await rangoEnVivo(r); break; }
       if (r?.otro) $('cammsg').textContent = 'Leído ' + r.otro + ': no parece una etiqueta Trazas';
     }
     await new Promise(ok=>setTimeout(ok,120));
   }
+}
+// Tras leer el código, la cámara sigue abierta hasta 3 s leyendo el rango en varios fotogramas (JC 29-12: se cerraba antes de leerlo).
+async function rangoEnVivo(code){
+  const v = $('video'); leido(code); sinRango();
+  try { navigator.vibrate?.(60); } catch {}
+  $('cammsg').textContent = 'Código leído. No muevas: leyendo el rango…';
+  let rg = null, votos = {}, primero = LAST && recorteRango(LAST);
+  try {
+    await Promise.race([cargaTess(), new Promise((_,ko)=>setTimeout(()=>ko(new Error('lento')), 6000))]);
+    const fin = Date.now() + 3000;
+    if (primero) { const x = await votaRango(primero, votos, INTENTOS.slice(0,4)); if (x) rg = x; }
+    while (!rg && scanning && Date.now() < fin) {
+      LAST = null; const r2 = await decodeSource(v, v.videoWidth, v.videoHeight, true).catch(()=>null);
+      if (r2 === code && LAST) { const z = recorteRango(LAST); if (z) { const x = await votaRango(z, votos, INTENTOS.slice(0,4)); if (x) rg = x; } }
+      else await new Promise(ok=>setTimeout(ok,60));
+    }
+  } catch {}
+  const k = Object.keys(votos);
+  if (!rg && k.length === 1) rg = +k[0];     // un solo voto claro y ninguno en contra
+  if (rg === 'duda') rg = null;
+  const seguia = scanning; cerrarCamara();
+  if (D.code !== code) return;
+  if (rg) { D.rango = rg; snap(); render(); toast('Etiqueta leída. Rango ' + rg + ' leído de la etiqueta: compruébalo.', true); }
+  else toast(seguia ? 'Etiqueta leída. Rango no claro: elígelo a mano.' : 'Etiqueta leída. Elige el rango.', true);
 }
 function cerrarCamara(){ scanning = false; stream?.getTracks().forEach(t=>t.stop()); stream = null; $('video').srcObject = null; $('cam').hidden = true; }
 async function leerFoto(f){
@@ -743,9 +767,15 @@ function zonaRango(L, g, ancho){
 }
 // El rango es un número suelto (1-5) en la línea justo encima de otra con 3 o más cifras (el «4435»).
 // Solo se acepta si el lector está muy seguro y ningún intento dice otro número; si no, «?».
+const INTENTOS = [[0,.55],[0,.35],[6,.55],[-6,.55],[12,.55],[-12,.55],[6,.35],[-6,.35],[12,.35],[-12,.35]];
 async function rangoDeImagen(L){
-  const w = await cargaTess(), votos = {};
-  const intentos = [[0,.55],[0,.35],[6,.55],[-6,.55],[12,.55],[-12,.55],[6,.35],[-6,.35],[12,.35],[-12,.35]];
+  const r = await votaRango(L, {}, INTENTOS, true);
+  return r === 'duda' ? null : r;
+}
+// Suma votos en «votos» (se puede compartir entre varios fotogramas). Devuelve el rango si hay 2 votos iguales y ninguno distinto,
+// 'duda' si hay votos distintos, o null si aún no hay bastante.
+async function votaRango(L, votos, intentos, final){
+  const w = await cargaTess();
   for (const [g, an] of intentos) {
     const r = await w.recognize(zonaRango(L, g, an), {}, {blocks:true});
     const lin = (r.data.blocks||[]).flatMap(b=>b.paragraphs.flatMap(p=>p.lines)).map(l=>({t:l.text.replace(/\s/g,''), y:l.bbox.y0, s:l.words.flatMap(x=>x.symbols)}));
@@ -754,11 +784,11 @@ async function rangoDeImagen(L){
       if (/^[1-5]$/.test(l.t) && l.s.length===1 && l.s[0].confidence >= 90 && lin.slice(i+1).some(m => m.y > l.y && /^\d{3,}$/.test(m.t))) votos[l.t] = (votos[l.t]||0) + 1;
     }
     const k = Object.keys(votos);
-    if (k.length > 1) return null;                 // dos lecturas distintas: duda
+    if (k.length > 1) return 'duda';               // dos lecturas distintas
     if (k.length === 1 && votos[k[0]] >= 2) return +k[0];
   }
   const k = Object.keys(votos);
-  return k.length === 1 ? +k[0] : null;
+  return final && k.length === 1 ? +k[0] : null;
 }
 window.__rango = (img, L) => rangoDeImagen({src:img, ...L}); // para pruebas
 function sinRango(){ D.rango = null; snap(); render(); } // lectura nueva: el rango anterior no vale hasta leerlo o elegirlo (JC 29-12)
