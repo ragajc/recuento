@@ -440,6 +440,9 @@ function pintaLote(){
   const pz = +D.piezas;
   const ok = p && !p.error && D.rango && Number.isInteger(pz) && pz > 0 && D.local && D.lado && D.fila;
   $('b-save').disabled = !ok;
+  // El propio botón dice qué falta (JC 29-12: salía desactivado sin saber por qué)
+  const falta = [!D.local&&'local', !D.lado&&'lado', !D.fila&&'fila', !D.rango&&'rango', (!p||p.error)&&'etiqueta', !(Number.isInteger(pz)&&pz>0)&&'piezas'].filter(Boolean);
+  $('b-save').textContent = ok ? 'Guardar conteo' : 'Falta: ' + falta.join(', ');
   const pr = $('preview');
   if (p && !p.error && D.rango && pz>0 && S.stock) { const id = lotePyme(D.rango,p), st = stockDe(id)??0, n2 = contadoDe(id)+pz; pr.innerHTML = `Al guardar: contado ${n2} · diferencia <b style="color:${difColor(n2-st)}">${dif(n2-st)}</b>`; } else pr.textContent = '';
   // Bajo «Guardar conteo»: de esta partida, contados, stock PYME y faltan/sobran (JC 29-12)
