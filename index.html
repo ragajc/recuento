@@ -121,6 +121,7 @@ td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-
 .modal .acts button{flex:1}
 #toast{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));max-width:520px;margin:0 auto;background:var(--ink);color:var(--bg);border-radius:14px;padding:12px 14px;display:flex;gap:12px;align-items:center;z-index:25}
 #toast[hidden]{display:none}
+#lote .marca{margin-top:8px;padding:6px 10px;border-radius:10px;background:#5b2a86;color:#fff;font-weight:700;text-align:center}
 #toast{pointer-events:none} #toast button{pointer-events:auto} /* el aviso no tapa Guardar */
 #toast span{flex:1}
 #toast button{background:none;border:1px solid currentColor;color:inherit;border-radius:10px;height:40px;padding:0 12px}
@@ -369,6 +370,7 @@ function llamar(accion, datos){
 }
 function aplica(r){
   if (Array.isArray(r.clientes)) ponClientes(r.clientes);
+  if (Array.isArray(r.marcas)) ponMarcas(r.marcas);
   servidor = {cfg:r.cfg, stock:r.stock, conteos:r.conteos};
   mezcla(); ultimo = Date.now(); lsSave(); estadoModo(); render();
 }
@@ -381,6 +383,12 @@ function ponClientes(l){
   const dl = $('dl-cli'); if (!dl) return; dl.textContent = '';
   for (const n of l) { const o = document.createElement('option'); o.value = n; dl.append(o); }
 }
+// Partidas marcadas (pestaña «Marcas» de la hoja): p. ej. las de GRUPO SAN JOSE. Se guardan con esa nota automáticamente.
+let MARCAS = (()=>{ try { return JSON.parse(localStorage.getItem('recuento-marcas')||'{}'); } catch { return {}; } })();
+function ponMarcas(l){ MARCAS = {}; for (const m of l) if (m.partida && m.nota) MARCAS[String(m.partida)] = String(m.nota); try { localStorage.setItem('recuento-marcas', JSON.stringify(MARCAS)); } catch {} }
+const marcaDe = p => (!esDepV() && p && !p.error && MARCAS[p.lote]) || '';
+const conMarca = (nota, m) => !m || nota.toLowerCase().includes(m.toLowerCase()) ? nota : (nota ? m + '. ' + nota : m);
+window.__ponMarcas = ponMarcas;
 const SOBRA = new Set(['SL','SLU','SA','SAU','CB','S','L','U','A','B','C','DE','DEL','LA','Y']);
 const tokCli = t => String(t||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Z0-9 ]/g,' ').split(/\s+/).filter(x=>x && !SOBRA.has(x));
 function lev(a, b){ const m = a.length, n = b.length; let p = Array.from({length:n+1},(_,j)=>j);
@@ -494,6 +502,7 @@ function pintaLote0(){
           : `<div class="hint">Sin stock de PYME cargado: se cuenta igual y se compara cuando lo cargues.</div>`);
     }
   }
+  const mc = marcaDe(p); if (mc) h += `<div class="marca">${esc(mc)} · se guardará con esta nota</div>`;
   el.innerHTML = h; el.className = 'lote' + (p && !p.error && D.rango ? ' ok' : '');
   const pz = +D.piezas;
   const depOk = !esDepV() || !!(D.dep.num || D.dep.cli);
@@ -1172,7 +1181,7 @@ $('b-save').addEventListener('click', async () => {
   const rep = actuales().find(c => c.codigo === p.digits);
   if (rep && !(await pregunta(`Esta misma etiqueta ya se usó a las ${hora(rep.ts)} (${rep.piezas} piezas, ${rep.local||'sin local'} ${rep.lado||''} fila ${rep.fila||'—'}). Puede que ese bastidor ya esté contado. ¿Guardar igualmente?`, 'Guardar igualmente'))) return;
   const extra = esDepV() ? {modo:'deposito', depNum:D.dep.num, depTipo:D.dep.tipo, depFecha:D.dep.fecha, depCliente:D.dep.cli, depPiezas:D.dep.pzs} : {};
-  const c = await guardarConteo({...extra, recuento:S.cfg.recuento, local:D.local, lado:D.lado, fila:D.fila, nota:$('nota').value.trim(), rango:D.rango, lotePyme:id, codigo:p.digits, piezas:pz, ts:Date.now()});
+  const c = await guardarConteo({...extra, recuento:S.cfg.recuento, local:D.local, lado:D.lado, fila:D.fila, nota:conMarca($('nota').value.trim(), marcaDe(p)), rango:D.rango, lotePyme:id, codigo:p.digits, piezas:pz, ts:Date.now()});
   if (!c) return;
   D.code=''; D.piezas=''; $('code').value=''; $('piezas').value=''; $('nota').value=''; snap(); render();
   toast(`Guardado: ${pz} piezas en ${id}`, false, () => borrarConteo(c.id));
