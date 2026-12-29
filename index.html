@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Recuento de jamones</title>
+<meta name="description" content="Aplicación móvil para contar existencias de jamones colgados en bastidores. Se elige el rango, se escanea con la cámara una etiqueta de código de barras, la app deduce el lote y se teclean las piezas. Compara lo contado con el stock cargado desde un Excel o CSV y muestra lo contado, lo que falta por contar y lo contado de más. Inventario, recuento de almacén, escáner de códigos de barras.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#140d0c);--ink:light-dark(#1b1312,#f3ecea);--soft:light-dark(#6b5d5b,#b7a8a5);--line:light-dark(#e6dcda,#3a2a28);--card:light-dark(#f7f2f1,#1f1513);--ham:#8e1b1b;--ham2:#b4352b;--fat:#fff5ef;--ok:light-dark(#1f7a4a,#5cc98c);--warn:light-dark(#b25d00,#ffb454);--bad:light-dark(#c4161c,#ff6b6b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--warn);outline-offset:2px}
+.wrap{max-width:560px;margin:0 auto}
+header{background:var(--ham);color:var(--fat);padding:max(10px,env(safe-area-inset-top)) 16px 0}
+.top{display:flex;align-items:center;gap:10px}
+.top h1{font:700 26px/1.05 "Barlow Condensed",sans-serif;margin:0;flex:1}
+.mode{font-size:13px;opacity:.85;text-align:right}
+.pos{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,.9fr);gap:8px;margin:10px 0 0}
+.pos label{display:block;font-size:13px;opacity:.9;margin-bottom:3px}
+.pos select,.pos input{width:100%;height:46px;border-radius:10px;border:0;padding:0 8px;background:#fff;color:#1b1312;font-size:17px;font-weight:600}
+.lado{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.lado button{height:46px;border-radius:10px;border:2px solid rgba(255,255,255,.6);background:none;color:#fff;font:700 17px "Barlow Condensed",sans-serif}
+.lado button[aria-pressed=true]{background:#fff;color:var(--ham);border-color:#fff}
+.pos input{text-align:center}
+nav{display:flex;margin-top:10px}
+nav button{flex:1;height:46px;border:0;background:none;color:var(--fat);opacity:.75;font:600 17px "Barlow Condensed",sans-serif;border-bottom:4px solid transparent}
+nav button[aria-selected=true]{opacity:1;border-color:#fff}
+main{padding:14px 16px calc(24px + env(safe-area-inset-bottom))}
+section[hidden]{display:none}
+h2{font:700 20px/1.1 "Barlow Condensed",sans-serif;margin:18px 0 8px}
+.lbl{font-size:14px;color:var(--soft);margin:12px 0 6px;display:block}
+.rangos{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.rangos button{height:60px!important;font-size:28px!important}
+.rangos button{height:52px;border-radius:12px;border:2px solid var(--line);background:var(--card);font:700 24px "Barlow Condensed",sans-serif}
+.rangos button[aria-pressed=true]{background:var(--ham);border-color:var(--ham);color:#fff}
+.scanrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.big{height:58px;border-radius:14px;border:0;background:var(--ham);color:#fff;font:700 21px "Barlow Condensed",sans-serif;padding:0 16px}
+.sec{height:58px;border-radius:14px;border:2px solid var(--ham);background:none;color:var(--ink);font:600 17px "Barlow Condensed",sans-serif;padding:0 14px}
+.ghost{height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 14px}
+input.code,input.num{width:100%;height:50px;border-radius:12px;border:2px solid var(--line);background:var(--bg);padding:0 12px;font-size:20px;letter-spacing:.04em}
+.lote{margin:14px 0 0;border-radius:16px;background:var(--card);padding:14px;border:2px solid var(--line)}
+.lote.ok{border-color:var(--ham)}
+.lote .k{font-size:14px;color:var(--soft)}
+.lote .v{font:700 48px/1 "Barlow Condensed",sans-serif;color:var(--ham2);margin:2px 0 6px;word-break:keep-all}
+.lote .lt{display:block}
+.lote .tipo{display:inline-block;font:700 21px/1.15 "Barlow Condensed",sans-serif;background:var(--ham);color:#fff;border-radius:10px;padding:6px 10px;margin:2px 0 8px}
+.lote .det{font-size:15px;color:var(--soft)}
+.lote .err{color:var(--bad);font-weight:600}
+.meter{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px;text-align:center}
+.meter div{background:var(--bg);border-radius:10px;padding:6px 2px}
+.meter b{display:block;font:700 26px/1.1 "Barlow Condensed",sans-serif}
+.meter span{font-size:13px;color:var(--soft)}
+.piezas{display:grid;grid-template-columns:56px minmax(0,1fr) 56px 72px;gap:8px;align-items:center}
+.piezas button{height:50px;border-radius:12px;border:2px solid var(--line);background:var(--card);font:700 24px "Barlow Condensed",sans-serif}
+.piezas input{text-align:center;font:700 28px "Barlow Condensed",sans-serif}
+.nota{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:stretch}
+.nota textarea{width:100%;border-radius:12px;border:2px solid var(--line);background:var(--bg);padding:10px 12px;font-size:16px;resize:vertical}
+.nota .sec{height:auto;min-height:58px}
+.nota .sec[aria-pressed=true]{background:var(--ham);color:#fff}
+.row .nt{font-size:14px;font-style:italic;margin-top:2px}
+.extra{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+.save{width:100%;margin-top:16px}
+.save:disabled{opacity:.4}
+.hint{font-size:14px;color:var(--soft);margin:8px 0 0}
+.last{margin-top:18px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.row .t{font-weight:600}
+.row .s{font-size:13px;color:var(--soft)}
+.row .n{font:700 24px "Barlow Condensed",sans-serif}
+.del{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:none;color:var(--bad);font-size:20px}
+.tot{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.tot div{border-radius:14px;padding:10px 12px;background:var(--card)}
+.tot b{display:block;font:700 36px/1 "Barlow Condensed",sans-serif}
+.tot span{font-size:14px;color:var(--soft)}
+.tot .p b{color:var(--warn)}.tot .m b{color:var(--bad)}.tot .c b{color:var(--ok)}
+.prog{height:12px;border-radius:6px;background:var(--line);overflow:hidden;margin:12px 0 4px}
+.prog i{display:block;height:100%;background:var(--ham)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 4px}
+.chips button{height:40px;border-radius:20px;border:1px solid var(--line);background:var(--card);padding:0 12px;font-size:15px}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.lrow{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:10px 0}
+.lrow .h{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.lrow .id{font:700 22px "Barlow Condensed",sans-serif}
+.lrow .st{font-size:14px;font-weight:600}
+.lrow .bar{height:8px;border-radius:4px;background:var(--line);margin-top:6px;overflow:hidden}
+.lrow .bar i{display:block;height:100%}
+.lrow .nums{font-size:14px;color:var(--soft);margin-top:4px}
+.st.pend{color:var(--warn)}.st.done{color:var(--ok)}.st.over{color:var(--bad)}.st.out{color:var(--bad)}
+.i-pend{background:var(--warn)}.i-done{background:var(--ok)}.i-over{background:var(--bad)}
+.detail{padding:4px 0 10px 12px;border-left:3px solid var(--ham)}
+.drop{border:2px dashed var(--line);border-radius:16px;padding:18px;text-align:center}
+.map{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:10px}
+.map label{font-size:14px;color:var(--soft)}
+.map select{width:100%;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 8px;font-size:16px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+.note{font-size:14px;background:var(--card);border-radius:12px;padding:10px 12px;margin:10px 0}
+.note.bad{color:var(--bad)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+#cam{position:fixed;inset:0;background:#000;z-index:20;display:flex;flex-direction:column}
+#cam[hidden]{display:none}
+#cam video{flex:1;width:100%;object-fit:cover;min-height:0}
+#cam .guide{position:absolute;left:8%;right:8%;top:38%;height:24%;border:3px solid rgba(255,255,255,.85);border-radius:12px;box-shadow:0 0 0 100vmax rgba(0,0,0,.35);pointer-events:none}
+#cam .guide::after{content:"";position:absolute;left:4%;right:4%;top:50%;height:2px;background:#ff3b30}
+#cam .bar2{position:absolute;left:0;right:0;bottom:0;padding:14px 16px calc(14px + env(safe-area-inset-bottom));display:flex;gap:10px;background:linear-gradient(transparent,rgba(0,0,0,.7))}
+#cam .bar2 button{flex:1;height:54px;border-radius:14px;border:0;font:700 19px "Barlow Condensed",sans-serif}
+#cam .msg{position:absolute;top:calc(14px + env(safe-area-inset-top));left:16px;right:16px;color:#fff;text-align:center;font-size:16px;text-shadow:0 1px 3px #000}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:30;display:flex;align-items:flex-end;justify-content:center;padding:16px}
+.modal[hidden]{display:none}
+.modal>div{background:var(--bg);border-radius:18px;padding:18px;max-width:520px;width:100%}
+.modal p{margin:0 0 14px}
+.modal .acts button{flex:1}
+#toast{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));max-width:520px;margin:0 auto;background:var(--ink);color:var(--bg);border-radius:14px;padding:12px 14px;display:flex;gap:12px;align-items:center;z-index:25}
+#toast[hidden]{display:none}
+#toast span{flex:1}
+#toast button{background:none;border:1px solid currentColor;color:inherit;border-radius:10px;height:40px;padding:0 12px}
+.sample{font-size:13px;color:var(--soft)}
+.buscar{height:40px!important;font-size:16px!important;margin:0!important}
+#p-lista .chips{margin:8px 0 2px}
+#p-lista .chips button{height:34px}
+.row.c{padding:5px 0;gap:8px}
+.row.c .t{font:700 20px/1.1 "Barlow Condensed",sans-serif}
+.row.c .n{font-size:22px}
+.row.c .del{width:36px;height:36px}
+#admin{margin-top:22px;border-top:1px solid var(--line);padding-top:10px}
+#admin summary{font:600 16px "Barlow Condensed",sans-serif;color:var(--soft);cursor:pointer;padding:6px 0}
+#cres .lote{margin-top:8px}
+.grp{font:700 15px "Barlow Condensed",sans-serif;background:var(--card);border-radius:8px;padding:4px 10px;margin:10px 0 0}
+.chips button:disabled{opacity:.4}
+/* compacto: todo Contar en una pantalla de móvil */
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+header{padding:max(6px,env(safe-area-inset-top)) 10px 0}
+.top h1{font:700 19px/1.2 "Barlow Condensed",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mode{font-size:11px;line-height:1.2;max-width:45%}
+.pos{gap:6px;margin:6px 0 0}
+.pos select,.pos input,.lado button{height:32px;font-size:15px;border-radius:8px}
+.pos select{padding:0 4px}
+nav{margin-top:4px}
+nav button{height:34px;font-size:16px;border-bottom-width:3px}
+main{padding:6px 10px calc(16px + env(safe-area-inset-bottom))}
+.lbl{font-size:12px;margin:6px 0 3px}
+.rangos{gap:6px}
+.rangos button{height:32px!important;font-size:21px!important;border-radius:8px}
+.scanrow{gap:6px;margin-top:8px}
+#p-contar .big,#p-contar .sec{height:36px;font-size:18px;border-radius:10px}
+input.code{height:46px;margin-top:6px!important}
+.lote{margin:6px 0 0;padding:6px 10px;border-radius:12px}
+.lote .k{font-size:12px}
+.lote .lt{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.lote .v{font-size:34px;margin:0}
+.lote .tipo{font-size:16px;padding:3px 8px;margin:0;border-radius:8px}
+.lote .det{font-size:13px;line-height:1.3}
+.meter{margin-top:4px;gap:4px}
+.meter div{padding:2px}
+.meter b{font-size:20px}
+.meter span{font-size:11px}
+.piezas{gap:6px;grid-template-columns:46px minmax(0,1fr) 46px 60px;margin-top:6px}
+.piezas button,.piezas input{height:46px}
+.hint{font-size:13px;margin:4px 0 0}
+.nota{margin-top:6px;gap:6px}
+.nota textarea{padding:8px 10px;height:40px;min-height:40px;line-height:1.3}
+.nota .sec{min-height:40px!important}
+#p-contar .save{height:44px;margin-top:6px;font-size:20px}
+.last{margin-top:14px}
+@media(prefers-reduced-motion:no-preference){.prog i,.lrow .bar i{transition:width .3s}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="top"><h1>Recuento de jamones</h1><div class="mode" id="mode">Cargando…</div></div>
+  <div class="pos">
+    <div><label for="local" class="sr">Local</label><select id="local"></select></div>
+    <div><span id="l-lado" class="sr">Lado</span><div class="lado" id="lado" role="group" aria-labelledby="l-lado"><button data-lado="Izq" aria-pressed="false">Izq</button><button data-lado="Dcha" aria-pressed="false">Dcha</button></div></div>
+    <div><label for="fila" class="sr">Fila</label><input id="fila" inputmode="numeric" autocomplete="off" placeholder="Fila"></div>
+  </div>
+  <nav role="tablist">
+    <button role="tab" id="t-contar" aria-selected="true">Contar</button>
+    <button role="tab" id="t-lista" aria-selected="false">Historial</button>
+    <button role="tab" id="t-stock" aria-selected="false">Consulta</button>
+  </nav>
+</div></header>
+
+<main class="wrap">
+<section id="p-contar">
+  <span class="lbl" id="l-rango">Rango</span>
+  <div class="rangos" id="rangos" role="group" aria-labelledby="l-rango"></div>
+
+  <div class="scanrow" id="scanrow">
+    <button class="big" id="b-scan">Escanear etiqueta</button>
+    <button class="sec" id="b-foto">Foto</button>
+  </div>
+  <input type="file" id="f-foto" accept="image/*" capture="environment" hidden>
+  <input class="code" id="code" inputmode="numeric" autocomplete="off" placeholder="o teclea el código" style="margin-top:8px" aria-label="Código de barras">
+
+  <div class="lote" id="lote"></div>
+
+    <div class="piezas">
+    <button id="b-menos" aria-label="Una menos">−</button>
+    <input class="num" id="piezas" inputmode="numeric" autocomplete="off" placeholder="Piezas" aria-label="Piezas">
+    <button id="b-mas" aria-label="Una más">+</button>
+    <button id="b-72">72</button>
+  </div>
+
+  <p class="hint" id="preview"></p>
+  <div class="nota"><textarea id="nota" rows="1" placeholder="Nota (opcional)" aria-label="Nota"></textarea><button class="sec" id="b-dictar" type="button">Dictar</button></div>
+  <button class="big save" id="b-save" disabled>Guardar conteo</button>
+  <p class="hint" id="hint"></p>
+
+  <div class="last"><h2>Últimos conteos</h2><div id="ultimos"></div></div>
+</section>
+
+<section id="p-lista" hidden>
+  <input class="code buscar" id="buscar" type="search" autocomplete="off" placeholder="Buscar partida, código o fila" aria-label="Buscar en lo contado">
+  <div class="chips" id="lchips"></div>
+  <p class="hint" id="lsum"></p>
+  <div id="lista"></div>
+</section>
+
+
+<section id="p-stock" hidden>
+  <input class="code buscar" id="cq" inputmode="decimal" autocomplete="off" placeholder="Partida, p. ej. 4.25514" aria-label="Partida a consultar">
+  <div id="cres"></div>
+  <details id="admin"><summary>Encargado: cargar stock de PYME y recuento</summary>
+  <div id="stockinfo"></div>
+  <div class="drop">
+    <p style="margin:0 0 10px">Carga el listado de stock que saca PYME, en Excel o CSV.</p>
+    <button class="big" id="b-file" style="width:100%">Elegir fichero</button>
+    <input type="file" id="f-stock" accept=".csv,.txt,.xls,.xlsx,.ods,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+    <p class="hint">También puedes probar con un <button class="ghost" id="b-demo" style="height:36px">stock de ejemplo</button></p>
+  </div>
+  <div id="mapper"></div>
+<section id="p-res" hidden>
+  <h2>Comparación con PYME</h2>
+  <div class="tot" id="tot"></div>
+  <div class="prog"><i id="progi" style="width:0"></i></div>
+  <p class="hint" id="progt"></p>
+  <div class="map" id="locfilter"></div>
+  <div class="chips" id="chips"></div>
+  <div id="lotes"></div>
+  <div class="acts">
+    <button class="ghost" id="b-exp">Descargar resultado (CSV)</button>
+    <button class="ghost" id="b-exp2">Descargar conteos (CSV)</button>
+    <button class="ghost" id="b-copy">Copiar resultado</button>
+  </div>
+  <h2>Recuento</h2>
+  <p class="hint" id="rinfo"></p>
+  <div class="acts"><button class="ghost" id="b-nuevo">Empezar recuento nuevo</button></div>
+</section>
+  </details>
+</section>
+</main>
+
+<div id="cam" hidden>
+  <video id="video" playsinline muted></video>
+  <div class="guide"></div>
+  <div class="msg" id="cammsg">Centra el código de barras en el recuadro</div>
+  <div class="bar2"><button id="b-torch" hidden style="background:#fff;color:#000">Linterna</button><button id="b-cancel" style="background:#8e1b1b;color:#fff">Cancelar</button></div>
+</div>
+
+<div class="modal" id="modal" hidden><div><p id="mtext"></p><div class="acts"><button class="ghost" id="m-no">Cancelar</button><button class="big" id="m-yes" style="height:48px">Aceptar</button></div></div></div>
+<div id="toast" hidden><span id="ttext"></span><button id="tundo">Deshacer</button></div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const RANGOS = [1,2,3,4,5];
+const LOCALES = ['PB','1Piso','2Piso','Ampl.','NN','NNR','Sec1','Sec2','Calor','Sec3','Sec4','Sec5','Sec6','Sec7','Sec8','Sec9','Sec10'];
+const LS = 'recuento-jamones-v1';
+
+/* ---------- estado ---------- */
+let S = {cfg:null, stock:null, conteos:[]};   // datos guardados
+let D = {rango:null, code:'', piezas:'', local:'', lado:'', fila:'', tab:'contar', lf:'todo', q:'', filtro:'todos', flocal:'', abierto:''}; // borrador
+let modo = 'local';
+
+/* ---------- lectura de la etiqueta ---------- */
+// 25 32 000 1 xxxxx  -> año, semana, tres ceros, camión, pieza + control
+function parse(raw){
+  const d = String(raw||'').replace(/\D/g,'');
+  if (!d) return null;
+  if (d.length < 8) return {error:'Faltan dígitos: el código tiene ' + d.length + '.'};
+  const yy=d.slice(0,2), ww=d.slice(2,4), z=d.slice(4,7), cam=d.slice(7,8), resto=d.slice(8);
+  const sem=+ww;
+  if (sem<1 || sem>53) return {error:'La semana leída ('+ww+') no es válida. ¿Es una etiqueta Trazas?'};
+  if (z!=='000') return {error:'No tiene los tres ceros tras la semana ('+z+'). ¿Es una etiqueta Trazas?'};
+  return {digits:d, yy, ww, cam, resto, lote: yy+ww+cam};
+}
+const lotePyme = (r,p) => r && p && !p.error ? r + '.' + p.lote : '';
+
+/* ---------- cálculo ---------- */
+function actuales(){ return S.cfg ? S.conteos.filter(c => c.recuento === S.cfg.recuento) : []; }
+function resumen(){
+  const loc = D.flocal;
+  const st = new Map();
+  for (const r of (S.stock?.filas||[])) {
+    if (loc && S.stock.conLocal && r.local !== loc) continue;
+    st.set(r.lote, (st.get(r.lote)||0) + r.cant);
+  }
+  const ct = new Map();
+  for (const c of actuales()) {
+    if (loc && c.local !== loc) continue;
+    ct.set(c.lotePyme, (ct.get(c.lotePyme)||0) + c.piezas);
+  }
+  const ids = new Set([...st.keys(), ...ct.keys()]);
+  const out = [...ids].map(id => {
+    const s = st.get(id), n = ct.get(id)||0;
+    const enPyme = s !== undefined, stock = s||0;
+    const estado = !enPyme ? 'out' : n > stock ? 'over' : n === stock ? 'done' : 'pend';
+    return {id, stock, n, enPyme, estado, falta: Math.max(stock-n,0), sobra: Math.max(n-stock,0)};
+  }).sort((a,b) => a.id.split('.')[1].localeCompare(b.id.split('.')[1]) || a.id.localeCompare(b.id));
+  const T = {stock:0, n:0, falta:0, sobra:0, lotes:out.length};
+  for (const l of out) { T.stock+=l.stock; T.n+=l.n; T.falta+=l.falta; T.sobra+=l.sobra; }
+  return {out, T};
+}
+const ESTADO = {pend:'Faltan', done:'Cuadrado', over:'Contado de más', out:'No está en PYME'};
+
+/* ---------- guardado: hoja de Google compartida, con cola en este móvil ---------- */
+// Dentro de Apps Script se usa google.script.run. Alojada fuera, pon aquí la URL /exec del script.
+const API_URL = 'https://script.google.com/macros/s/AKfycbzBRYL3N2wf1viO8fyZ0dyf2dfoGzTE17J2wPEzpnSszas2QICY1P1ehowwKjzQCSxH/exec';
+const enGS = typeof google !== 'undefined' && google.script && google.script.run;
+let cola = [];            // operaciones aún no confirmadas por la hoja
+let enviando = false, ultimo = 0, servidor = null;
+function lsLoad(){ try { return JSON.parse(localStorage.getItem(LS)) || null; } catch { return null; } }
+function lsSave(){ try { localStorage.setItem(LS, JSON.stringify(modo==='local' ? S : {cola, servidor})); } catch {} }
+const nuevoId = () => 'r' + Date.now().toString(36);
+const uid = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+
+function llamar(accion, datos){
+  if (enGS) return new Promise((ok,ko) => google.script.run.withSuccessHandler(r => r && r.ok ? ok(r) : ko(new Error(r?.error||'Respuesta vacía'))).withFailureHandler(ko).api(accion, datos));
+  return fetch(API_URL, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({accion, datos})})
+    .then(r => r.json()).then(r => { if (!r.ok) throw new Error(r.error); return r; });
+}
+function aplica(r){
+  servidor = {cfg:r.cfg, stock:r.stock, conteos:r.conteos};
+  mezcla(); ultimo = Date.now(); lsSave(); estadoModo(); render();
+}
+function mezcla(){
+  if (!servidor) return;
+  const bajas = new Set(cola.filter(o=>o.tipo==='baja').map(o=>o.id));
+  const altas = cola.filter(o=>o.tipo==='alta').map(o=>o.conteo).filter(c=>c.recuento===servidor.cfg.recuento);
+  const ids = new Set(servidor.conteos.map(c=>c.id));
+  S = {cfg:servidor.cfg, stock:servidor.stock, conteos: servidor.conteos.concat(altas.filter(c=>!ids.has(c.id))).filter(c=>!bajas.has(c.id))};
+}
+function estadoModo(){
+  if (modo==='local') { $('mode').textContent = 'Modo prueba: solo este móvil'; return; }
+  const p = cola.length;
+  $('mode').textContent = p ? `${p} sin enviar…` : (navigator.onLine===false ? 'Sin conexión' : 'Guardado en la hoja');
+}
+async function sincroniza(){
+  if (modo==='local' || enviando) return;
+  enviando = true;
+  try {
+    if (cola.length) { const ops = cola.slice(); const r = await llamar('enviar', ops); const ok = new Set(r.hechas); cola = cola.filter(o=>!ok.has(o.opId)); aplica(r); }
+    else aplica(await llamar('estado'));
+  } catch(e) { console.warn(e); $('mode').textContent = cola.length ? `${cola.length} sin enviar (sin conexión)` : 'Sin conexión con la hoja'; }
+  finally { enviando = false; }
+}
+async function arranque(){
+  if (!enGS && !API_URL) {
+    modo = 'local';
+    S = lsLoad()?.cfg ? lsLoad() : {cfg:{recuento:nuevoId(), creado:Date.now()}, stock:null, conteos:[]};
+    lsSave(); estadoModo(); render(); return;
+  }
+  modo = 'gs';
+  const g = lsLoad(); if (g) { cola = g.cola||[]; servidor = g.servidor||null; mezcla(); }
+  $('mode').textContent = 'Conectando…'; render();
+  await sincroniza();
+  setInterval(() => { if (!document.hidden) sincroniza(); }, 15000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) sincroniza(); });
+  addEventListener('online', sincroniza);
+}
+
+async function guardarConteo(c){
+  c.id = uid();
+  if (modo==='local') { S.conteos.push(c); lsSave(); render(); return c; }
+  if (!S.cfg) { toast('Aún no hay conexión con la hoja: espera unos segundos.'); return null; }
+  cola.push({opId:uid(), tipo:'alta', conteo:c}); mezcla(); lsSave(); estadoModo(); render(); sincroniza(); return c;
+}
+async function borrarConteo(id){
+  if (modo==='local') { S.conteos = S.conteos.filter(c => c.id !== id); lsSave(); render(); return; }
+  const i = cola.findIndex(o=>o.tipo==='alta' && o.conteo.id===id);
+  if (i>=0) cola.splice(i,1); else cola.push({opId:uid(), tipo:'baja', id});
+  mezcla(); lsSave(); estadoModo(); render(); sincroniza();
+}
+async function guardarStock(st){
+  if (modo==='local') { S.stock = st; lsSave(); render(); return; }
+  try { $('mode').textContent = 'Enviando stock…'; aplica(await llamar('stock', {archivo:st.archivo, filas:st.filas})); }
+  catch(e) { toast('No se pudo guardar el stock: ' + (e?.message||e)); estadoModo(); }
+}
+async function nuevoRecuento(){
+  if (modo==='local') { S = {cfg:{recuento:nuevoId(), creado:Date.now()}, stock:S.stock, conteos:S.conteos}; lsSave(); render(); return; }
+  if (cola.length) { toast('Hay conteos sin enviar. Espera a tener conexión.'); return; }
+  try { aplica(await llamar('nuevo')); } catch(e) { toast('No se pudo empezar: ' + (e?.message||e)); }
+}
+
+/* ---------- pintado ---------- */
+function render(){
+  for (const t of ['contar','lista','stock']) { $('p-'+t).hidden = D.tab!==t; $('t-'+t).setAttribute('aria-selected', D.tab===t); }
+  $('p-res').hidden = D.tab!=='stock';
+  $('rangos').innerHTML = RANGOS.map(r => `<button data-r="${r}" aria-pressed="${D.rango===r}">${r}</button>`).join('');
+  pintaLote(); pintaUltimos(); pintaLista(); pintaCons(); pintaRes(); pintaStock();
+  for (const b of $('lado').children) b.setAttribute('aria-pressed', b.dataset.lado===D.lado);
+}
+function tipoDe(id){ return [...new Set((S.stock?.filas||[]).filter(r=>r.lote===id && r.tipo).map(r=>r.tipo))].join(' / '); }
+function stockDe(id){ let s=0, hay=false; for (const r of (S.stock?.filas||[])) if (r.lote===id){ s+=r.cant; hay=true; } return hay ? s : null; }
+function contadoDe(id){ return actuales().filter(c=>c.lotePyme===id).reduce((a,c)=>a+c.piezas,0); }
+const dif = d => d===0 ? '0' : (d>0?'+':'−') + Math.abs(d);
+const difColor = d => d===0 ? 'var(--ok)' : d<0 ? 'var(--warn)' : 'var(--bad)';
+const meter = (s, n) => `<div class="meter"><div><b>${s}</b><span>stock PYME</span></div><div><b>${n}</b><span>contado</span></div><div><b style="color:${difColor(n-s)}">${dif(n-s)}</b><span>${n===s?'cuadrado':n<s?'faltan':'sobran'}</span></div></div>`;
+function pintaLote(){
+  const p = parse(D.code), el = $('lote');
+  let h = '';
+  if (!p) h = `<div class="k">Partida</div><div class="v" style="color:var(--soft)">—</div><div class="det">Elige rango y escanea la etiqueta.</div>`;
+  else if (p.error) h = `<div class="k">Partida</div><div class="err">${esc(p.error)}</div>`;
+  else {
+    const id = lotePyme(D.rango, p);
+    const det = `Año 20${esc(p.yy)} · semana ${esc(p.ww)} · camión ${esc(p.cam)}`;
+    if (!D.rango) h = `<div class="k">Partida</div><div class="v">?.${esc(p.lote)}</div><div class="det">${det}</div><div class="err" style="margin-top:6px">Falta elegir el rango.</div>`;
+    else {
+      const s = stockDe(id), n = contadoDe(id);
+      const tp = tipoDe(id);
+      h = `<div class="k">Partida</div><div class="lt"><div class="v">${esc(id)}</div>${tp?`<div class="tipo">${esc(tp)}</div>`:''}</div><div class="det">${det}</div>` +
+        (S.stock ? (s===null ? `<div class="err" style="margin-top:8px">Esta partida no está en el stock de PYME cargado.</div>` : '') + meter(s??0, n)
+          : `<div class="hint">Sin stock de PYME cargado: se cuenta igual y se compara cuando lo cargues.</div>`);
+    }
+  }
+  el.innerHTML = h; el.className = 'lote' + (p && !p.error && D.rango ? ' ok' : '');
+  const pz = +D.piezas;
+  const ok = p && !p.error && D.rango && Number.isInteger(pz) && pz > 0 && D.local && D.lado && D.fila;
+  $('b-save').disabled = !ok;
+  const pr = $('preview');
+  if (p && !p.error && D.rango && pz>0 && S.stock) { const id = lotePyme(D.rango,p), st = stockDe(id)??0, n2 = contadoDe(id)+pz; pr.innerHTML = `Al guardar: contado ${n2} · diferencia <b style="color:${difColor(n2-st)}">${dif(n2-st)}</b>`; } else pr.textContent = '';
+  $('hint').textContent = !D.local ? 'Elige el local arriba.' : !D.lado ? 'Elige el lado arriba.' : !D.fila ? 'Pon la fila arriba.' : !D.rango ? 'Elige el rango.' : !p ? 'Escanea o teclea la etiqueta.' : p.error ? '' : !(pz>0) ? 'Teclea las piezas.' : '';
+}
+/* Pestaña Contado: ¿esto lo he contado ya? */
+function pintaLista(){
+  if (D.tab!=='lista') return;
+  const p = parse(D.code), part = p && !p.error && D.rango ? lotePyme(D.rango, p) : '';
+  const opts = [['todo','Todo'], ['sitio', D.local ? `${D.local}${D.lado?' '+D.lado:''}` : 'Este local'], ['fila', D.fila ? `Fila ${D.fila}` : 'Esta fila'], ['partida', part || 'Esta partida']];
+  if ((D.lf==='partida' && !part) || (D.lf==='sitio' && !D.local) || (D.lf==='fila' && !(D.local && D.fila))) D.lf = 'todo';
+  $('lchips').innerHTML = opts.map(([k,t]) => `<button data-lf="${k}" aria-pressed="${D.lf===k}" ${(k==='partida'&&!part)||(k==='sitio'&&!D.local)||(k==='fila'&&!(D.local&&D.fila))?'disabled':''}>${esc(t)}</button>`).join('');
+  const q = D.q.trim().toLowerCase();
+  let l = actuales().filter(c =>
+    (D.lf!=='sitio' || (c.local===D.local && (!D.lado || c.lado===D.lado))) &&
+    (D.lf!=='fila' || (c.local===D.local && (!D.lado || c.lado===D.lado) && String(c.fila)===String(D.fila))) &&
+    (D.lf!=='partida' || c.lotePyme===part) &&
+    (!q || [c.lotePyme, c.codigo, 'fila '+c.fila, c.local, c.lado, c.nota||''].some(x => String(x).toLowerCase().includes(q))));
+  l.sort((a,b) => b.ts-a.ts); // lo último escaneado arriba (JC 29-12)
+  const pz = l.reduce((a,c)=>a+c.piezas,0);
+  $('lsum').textContent = l.length ? `${l.length} lectura${l.length>1?'s':''} · ${pz} piezas` : '';
+  let h = '', g = null;
+  for (const c of l) {
+    const k = `${c.local||'sin local'} · ${c.lado||'—'} · fila ${c.fila||'—'}`;
+    if (k!==g) { h += `<div class="grp">${esc(k)}</div>`; g = k; }
+    h += filaConteo(c, true);
+  }
+  $('lista').innerHTML = h || `<p class="hint">${actuales().length ? 'Nada contado con este filtro.' : 'Aún no hay conteos en este recuento.'}</p>`;
+}
+/* Pestaña Consulta: una partida → stock PYME, contado y diferencia */
+function normPartida(t){
+  const d = String(t||'').replace(/\D/g,'');
+  return /^[1-5]\d{5}$/.test(d) ? d[0] + '.' + d.slice(1) : '';
+}
+function pintaCons(){
+  if (D.tab!=='stock') return;
+  const raw = $('cq').value.trim(), id = normPartida(raw), el = $('cres');
+  if (!raw) { el.innerHTML = '<p class="hint">Teclea rango y partida (6 cifras, el punto es opcional). Ejemplo: 4.25514 o 425514.</p>'; return; }
+  if (!id) { el.innerHTML = '<p class="hint">Faltan cifras: rango (1 a 5) y 5 cifras de partida.</p>'; return; }
+  const s = stockDe(id), l = actuales().filter(c=>c.lotePyme===id).sort((a,b)=>b.ts-a.ts), n = l.reduce((a,c)=>a+c.piezas,0), tp = tipoDe(id);
+  let h = `<div class="lote ok"><div class="k">Partida</div><div class="lt"><div class="v">${esc(id)}</div>${tp?`<div class="tipo">${esc(tp)}</div>`:''}</div>`;
+  if (!S.stock) h += '<div class="err">No hay stock de PYME cargado: se ve solo lo contado.</div>';
+  else if (s===null) h += '<div class="err">Esta partida no está en el stock de PYME.</div>';
+  h += meter(s??0, n) + '</div>';
+  h += l.length ? `<p class="hint">${l.length} lectura${l.length>1?'s':''}:</p>` + l.map(c=>filaConteo(c)).join('') : '<p class="hint">Aún no se ha contado nada de esta partida.</p>';
+  el.innerHTML = h;
+}
+function pintaUltimos(){
+  const l = actuales().slice().sort((a,b)=>b.ts-a.ts).slice(0,8);
+  $('ultimos').innerHTML = l.length ? l.map(c => filaConteo(c)).join('') : '<p class="hint">Aún no hay conteos en este recuento.</p>';
+}
+const hora = ts => new Date(ts).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});
+const fecha = ts => new Date(ts).toLocaleString('es-ES',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+function filaConteo(c, corto){
+  return `<div class="row${corto?' c':''}"><div><div class="t">${esc(c.lotePyme)}</div><div class="s">${hora(c.ts)}${corto?'':` · ${esc(c.local||'sin local')} · ${esc(c.lado||'')} · fila ${esc(c.fila||'—')}`} · ${esc(c.codigo)}</div>${c.nota?`<div class="nt">${esc(c.nota)}</div>`:''}</div><div class="n">${c.piezas}</div><button class="del" data-del="${esc(c.id)}" aria-label="Borrar conteo">×</button></div>`;
+}
+function pintaRes(){
+  if (D.tab!=='stock') return;
+  const {out, T} = resumen();
+  const pct = T.stock ? Math.round((T.n-T.sobra)*100/T.stock) : 0;
+  $('tot').innerHTML = `<div><b>${T.stock}</b><span>en PYME</span></div><div class="c"><b>${T.n}</b><span>contados</span></div><div class="p"><b>${T.falta}</b><span>por contar</span></div><div class="m"><b>${T.sobra}</b><span>contados de más</span></div><div style="grid-column:1/-1"><b style="color:${difColor(T.n-T.stock)}">${dif(T.n-T.stock)}</b><span>diferencia total (contado − stock)</span></div>`;
+  $('progi').style.width = Math.min(pct,100) + '%';
+  $('progt').textContent = S.stock ? `${pct} % del stock contado · ${out.length} lotes` : 'Carga el stock de PYME para comparar. Mientras tanto se muestran solo los contados.';
+  const locs = [...new Set(actuales().map(c=>c.local).filter(Boolean).concat(S.stock?.locales||[]))].sort();
+  $('locfilter').innerHTML = locs.length > 1 || D.flocal ? `<label for="flocal" style="align-self:center">Ver local</label><select id="flocal"><option value="">Todos</option>${locs.map(l=>`<option ${l===D.flocal?'selected':''}>${esc(l)}</option>`).join('')}</select>` : '';
+  const cnt = k => out.filter(l => k==='todos' || l.estado===k).length;
+  $('chips').innerHTML = [['todos','Todos'],['pend','Faltan'],['over','Sobran'],['out','No en PYME'],['done','Cuadradas']].map(([k,t]) => `<button data-f="${k}" aria-pressed="${D.filtro===k}">${t} ${cnt(k)}</button>`).join('');
+  const vis = out.filter(l => D.filtro==='todos' || l.estado===D.filtro);
+  $('lotes').innerHTML = vis.length ? vis.map(l => {
+    const w = l.stock ? Math.min(100, l.n*100/l.stock) : 100;
+    const det = D.abierto===l.id ? `<div class="detail">${actuales().filter(c=>c.lotePyme===l.id && (!D.flocal||c.local===D.flocal)).sort((a,b)=>b.ts-a.ts).map(filaConteo).join('') || '<p class="hint">Sin conteos.</p>'}</div>` : '';
+    return `<button class="lrow" data-l="${esc(l.id)}" aria-expanded="${D.abierto===l.id}"><div class="h"><span class="id">${esc(l.id)}${tipoDe(l.id)?' · '+esc(tipoDe(l.id)):''}</span><span class="st ${l.estado}">${ESTADO[l.estado]}</span></div><div class="bar"><i class="i-${l.estado==='out'?'over':l.estado}" style="width:${w}%"></i></div><div class="nums">Stock ${l.stock} · contado ${l.n} · diferencia <b style="color:${difColor(l.n-l.stock)}">${dif(l.n-l.stock)}</b></div></button>${det}`;
+  }).join('') : '<p class="hint">Nada en esta vista.</p>';
+  $('rinfo').textContent = S.cfg ? `Recuento empezado el ${fecha(S.cfg.creado)} · ${actuales().length} conteos guardados.` : '';
+}
+function pintaStock(){
+  if (D.tab!=='stock') return;
+  const st = S.stock;
+  $('stockinfo').innerHTML = st ? `<div class="note"><b>Cargado:</b> ${esc(st.archivo)} · ${fecha(st.cargado)}<br>${st.filas.length} filas · ${new Set(st.filas.map(r=>r.lote)).size} lotes · ${st.filas.reduce((a,r)=>a+r.cant,0)} piezas${st.conLocal?' · con columna de local':''}${st.ejemplo?'<br><span class="sample">Son datos de ejemplo, no tu stock real.</span>':''}</div>` : '<p class="hint">Aún no hay stock cargado para este recuento.</p>';
+}
+
+/* ---------- lector del fichero de stock ---------- */
+// Formato de la hoja de existencias de PYME: una fila por partida con Nombre del artículo, Rango, Año, Sem, Camion, Codigo y Stock.
+function num(v){
+  if (typeof v === 'number') return v;
+  let s = String(v??'').trim().replace(/\s/g,'');
+  if (!s) return NaN;
+  if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g,'').replace(',','.');
+  else s = s.replace(',','.');
+  return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
+}
+let xlsxP = null;
+function cargaXLSX(){ return xlsxP ||= new Promise((ok,ko)=>{ const s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload=()=>ok(window.XLSX); s.onerror=()=>ko(new Error('No se pudo cargar el lector de Excel')); document.head.append(s); }); }
+const CAMPOS = [['cTipo','Tipo (nombre del artículo)',/nombre|art[ií]culo|^tipo/i],['cRango','Rango',/^rango/i],['cAnio','Año',/^a[ñn]o/i],['cSem','Semana',/^sem/i],['cCam','Camión',/^cami/i],['cCod','Código',/^c[oó]d/i],['cStock','Stock',/^stock|^exist|^saldo/i]];
+let tabla = null, libro = null;
+async function leerFichero(f){
+  $('mapper').innerHTML = '<p class="hint">Leyendo…</p>';
+  try {
+    if (/\.(csv|txt)$/i.test(f.name) || f.type==='text/csv') {
+      const buf = await f.arrayBuffer();
+      let txt = new TextDecoder('utf-8').decode(buf); if (txt.includes('\ufffd')) txt = new TextDecoder('windows-1252').decode(buf);
+      libro = {archivo:f.name, hojas:{'CSV':leeCSV(txt.replace(/^\ufeff/,''))}};
+    } else {
+      const X = await cargaXLSX();
+      const wb = X.read(await f.arrayBuffer(), {type:'array', raw:false, cellDates:false});
+      const hojas = {}; for (const n of wb.SheetNames) hojas[n] = X.utils.sheet_to_json(wb.Sheets[n], {header:1, raw:true, defval:''});
+      libro = {archivo:f.name, hojas};
+    }
+    const nombres = Object.keys(libro.hojas);
+    const hoja = nombres.find(n=>/visual/i.test(n)) || nombres.map(n=>[n, cabecera(libro.hojas[n]).score]).sort((x,y)=>y[1]-x[1])[0][0];
+    prepara(hoja);
+  } catch(e) { $('mapper').innerHTML = `<div class="note bad">No se pudo leer el fichero: ${esc(e.message||e)}</div>`; }
+}
+function leeCSV(t){
+  const lines = t.split(/\r?\n/).filter(l=>l.trim());
+  const cuenta = ch => lines.slice(0,20).reduce((n,l)=>n+l.split(ch).length-1,0);
+  const sep = [';','\t',',','|'].sort((x,y)=>cuenta(y)-cuenta(x))[0];
+  return lines.map(l => { const out=[]; let cur='', q=false; for (let i=0;i<l.length;i++){ const c=l[i]; if (q){ if (c==='"'){ if (l[i+1]==='"'){cur+='"';i++;} else q=false; } else cur+=c; } else if (c==='"') q=true; else if (c===sep){ out.push(cur.trim()); cur=''; } else cur+=c; } out.push(cur.trim()); return out; });
+}
+function cabecera(rows){
+  let best = {fila:-1, score:0, cols:{}};
+  for (let i=0; i<Math.min(rows.length,15); i++) {
+    const cols = {}; let score = 0;
+    for (const [k,,re] of CAMPOS) { const j = rows[i].findIndex(c => re.test(String(c).trim())); if (j>=0) { cols[k]=j; score++; } }
+    if (score > best.score) best = {fila:i, score, cols};
+  }
+  return best;
+}
+function prepara(hoja){
+  const rows = libro.hojas[hoja] || [];
+  const h = cabecera(rows);
+  const ncol = Math.max(0, ...rows.slice(0,50).map(r=>r.length));
+  const hdr = rows[h.fila] || [];
+  const L = i => String.fromCharCode(65 + (i%26)) + (i>=26?Math.floor(i/26):'');
+  const cols = Array.from({length:ncol}, (_,i) => ({i, name: `${L(i)}${String(hdr[i]??'').trim() ? ' · ' + String(hdr[i]).trim() : ''}`}));
+  tabla = {archivo:libro.archivo, hoja, data: rows.slice(h.fila+1), cols, cTipo:-1, cRango:-1, cAnio:-1, cSem:-1, cCam:-1, cCod:-1, cStock:-1, ...h.cols};
+  pintaMapper();
+}
+// Partida de una fila: rango (último dígito 1-5 de la columna Rango: 03, U2, D4…) + año, semana y camión, o el código de 5 cifras.
+function claveFila(r, t){
+  const rg = String(r[t.cRango]??'').trim().match(/([1-5])$/);
+  if (!rg) return {motivo:'rango no válido'};
+  let cod = null;
+  const y = num(r[t.cAnio]), w = num(r[t.cSem]), c = num(r[t.cCam]);
+  if (t.cAnio>=0 && [y,w,c].every(Number.isInteger) && y>=0 && y<100 && w>=1 && w<=53 && c>=0 && c<=9) cod = String(y).padStart(2,'0') + String(w).padStart(2,'0') + c;
+  else if (t.cCod>=0 && /^\d{5}$/.test(String(r[t.cCod]).trim())) cod = String(r[t.cCod]).trim();
+  if (!cod) return {motivo:'sin año, semana y camión'};
+  const cant = num(r[t.cStock]);
+  if (isNaN(cant)) return {motivo:'stock no numérico'};
+  if (cant <= 0) return {motivo:'stock cero o negativo'};
+  return {lote: rg[1] + '.' + cod, cant, tipo: t.cTipo>=0 ? String(r[t.cTipo]).trim() : '', rp: String(r[t.cRango]).trim()};
+}
+function filasTabla(){
+  const t = tabla, m = new Map(), fuera = [];
+  for (const r of t.data) {
+    if (!r.some(c => String(c).trim()!=='')) continue;
+    const k = claveFila(r, t);
+    if (!k.lote) { fuera.push({r, motivo:k.motivo}); continue; }
+    const id = k.lote + '|' + k.tipo;
+    const o = m.get(id) || {lote:k.lote, tipo:k.tipo, local:'', cant:0};
+    o.cant += k.cant; m.set(id, o);
+  }
+  return {filas:[...m.values()], fuera};
+}
+function pintaMapper(){
+  const t = tabla; if (!t) return;
+  const opt = sel => `<option value="-1" ${sel<0?'selected':''}>Ninguna</option>` + t.cols.map(c=>`<option value="${c.i}" ${c.i===sel?'selected':''}>${esc(c.name)}</option>`).join('');
+  const listo = t.cRango>=0 && t.cStock>=0 && (t.cAnio>=0 || t.cCod>=0);
+  const {filas:f, fuera} = listo ? filasTabla() : {filas:[], fuera:[]};
+  const total = f.reduce((a,r)=>a+r.cant,0);
+  const hojas = Object.keys(libro.hojas);
+  $('mapper').innerHTML = `<h2>Comprueba la lectura</h2><p class="hint">${esc(t.archivo)}</p>
+  <div class="map">${hojas.length>1?`<label for="m-hoja">Pestaña</label><select id="m-hoja">${hojas.map(n=>`<option ${n===t.hoja?'selected':''}>${esc(n)}</option>`).join('')}</select>`:''}
+  ${CAMPOS.map(([k,lab])=>`<label for="m-${k}">${lab}</label><select id="m-${k}" data-campo="${k}">${opt(t[k])}</select>`).join('')}</div>
+  ${listo?'':'<div class="note bad">Faltan columnas: elige al menos Rango, Stock y Año/Semana/Camión o Código.</div>'}
+  <div class="scroll" style="margin-top:12px"><table><thead><tr><th>Partida</th><th>Tipo</th><th>Stock</th></tr></thead><tbody>${f.slice(0,8).map(r=>`<tr><td>${esc(r.lote)}</td><td>${esc(r.tipo)}</td><td>${r.cant}</td></tr>`).join('')}</tbody></table></div>
+  <p class="hint">${f.length} partidas · ${total} piezas en total${f.length>8?' · se muestran 8':''}</p>
+  ${fuera.length?`<details class="note"><summary>${fuera.length} filas no se usan (no son jamón o no tienen partida)</summary><div class="scroll"><table><tbody>${fuera.slice(0,60).map(x=>`<tr><td>${esc(x.r[t.cTipo]??'')}</td><td>${esc(x.r[t.cRango]??'')}</td><td>${esc(x.r[t.cStock]??'')}</td><td>${esc(x.motivo)}</td></tr>`).join('')}</tbody></table></div></details>`:''}
+  <button class="big save" id="b-usar" ${f.length?'':'disabled'}>Usar este stock</button>`;
+}
+
+/* ---------- escáner ---------- */
+let stream = null, scanning = false, zx = null, zxP = null, bd = null;
+async function detector(){
+  if (bd !== null) return bd;
+  bd = false;
+  try { if ('BarcodeDetector' in window) { const fm = await BarcodeDetector.getSupportedFormats(); const want = ['ean_13','code_128','itf','code_39','ean_8','upc_a'].filter(x=>fm.includes(x)); if (want.includes('ean_13') || want.includes('code_128')) bd = new BarcodeDetector({formats:want}); } } catch {}
+  return bd;
+}
+function cargaZX(){
+  return zxP ||= new Promise((ok,ko)=>{ const s=document.createElement('script'); s.src='https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js'; s.onload=()=>{ const Z=window.ZXing; const h=new Map(); h.set(Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.EAN_13,Z.BarcodeFormat.CODE_128,Z.BarcodeFormat.ITF,Z.BarcodeFormat.CODE_39,Z.BarcodeFormat.EAN_8,Z.BarcodeFormat.UPC_A]); h.set(Z.DecodeHintType.TRY_HARDER,true); const r=new Z.MultiFormatReader(); r.setHints(h); zx={Z,r}; ok(zx); }; s.onerror=()=>ko(new Error('No se pudo cargar el lector')); document.head.append(s); });
+}
+let zxPts = null, LAST = null; // LAST: dónde estaba el código en la última foto leída (para leer el rango)
+function zxDecode(canvas){
+  const {Z, r} = zx;
+  try { const bmp = new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(canvas))); const res = r.decodeWithState(bmp); zxPts = res.getResultPoints().map(q=>[q.getX(),q.getY()]); return res.getText(); } catch { return null; } finally { r.reset(); }
+}
+async function bdDetect(d, src){
+  try { const res = await d.detect(src), g = res.find(x=>parse(x.rawValue) && !parse(x.rawValue).error); if (g) { const b=g.boundingBox; LAST={src, x0:b.x, x1:b.x+b.width, top:b.y}; return g.rawValue; } return res[0] ? {otro:res[0].rawValue} : null; } catch { return null; }
+}
+async function decodeSource(src, w, h, crop){
+  const d = await detector();
+  let otro = null;
+  if (d) {
+    const r0 = await bdDetect(d, src); if (typeof r0 === 'string') return r0; otro = r0;
+    if (crop) return otro;
+    // foto: probar también reducida y girada (las fotos grandes a veces fallan enteras)
+    for (const rot of [0, 90]) {
+      const sc = Math.min(1, 1600/Math.max(w,h)), cv = document.createElement('canvas'), cx = cv.getContext('2d');
+      if (rot) { cv.width=h*sc; cv.height=w*sc; cx.translate(cv.width/2,cv.height/2); cx.rotate(Math.PI/2); cx.drawImage(src,-w*sc/2,-h*sc/2,w*sc,h*sc); }
+      else { cv.width=w*sc; cv.height=h*sc; cx.drawImage(src,0,0,cv.width,cv.height); }
+      const r1 = await bdDetect(d, cv); if (typeof r1 === 'string') return r1; otro ||= r1;
+    }
+  }
+  const rz = await decodeZX(src, w, h, crop).catch(()=>null);
+  return rz || otro;
+}
+async function decodeZX(src, w, h, crop){
+  await cargaZX();
+  const cv = document.createElement('canvas'), cx = cv.getContext('2d', {willReadFrequently:true});
+  // [x, y, ancho, alto] relativos y giro en grados. Foto: entera y por zonas, recta y algo torcida.
+  const zonas = crop ? [[0,.3,1,.4]] : [[0,0,1,1],[0,.35,1,.5],[0,.15,1,.5],[.1,.25,.8,.5]];
+  const giros = crop ? [0] : [0,-4,4,-8,8,90,-15,15];
+  for (const g of giros) for (const [x,y,ww,hh] of zonas) {
+    const sw=w*ww, sh=h*hh, sc=Math.min(1.5, 1600/Math.max(sw,sh)), a=g*Math.PI/180;
+    const W=Math.abs(sw*Math.cos(a))+Math.abs(sh*Math.sin(a)), H=Math.abs(sw*Math.sin(a))+Math.abs(sh*Math.cos(a));
+    cv.width=W*sc; cv.height=H*sc; cx.save(); cx.fillStyle='#fff'; cx.fillRect(0,0,cv.width,cv.height);
+    cx.translate(cv.width/2,cv.height/2); cx.rotate(a); cx.drawImage(src, w*x, h*y, sw, sh, -sw*sc/2, -sh*sc/2, sw*sc, sh*sc); cx.restore();
+    const v = zxDecode(cv);
+    if (v) { if (parse(v) && !parse(v).error) { const xs=(zxPts||[]).map(q=>q[0]), ys=(zxPts||[]).map(q=>q[1]); if (xs.length>1) { const x0=Math.min(...xs), x1=Math.max(...xs); const sc=cv.width/(Math.abs((w*ww)*Math.cos(g*Math.PI/180))+Math.abs((h*hh)*Math.sin(g*Math.PI/180))); LAST = g===0 ? {src, x0:x0/sc+w*x, x1:x1/sc+w*x, top:(Math.min(...ys)-(x1-x0)*.12)/sc+h*y} : {src:cv, x0, x1, top:Math.min(...ys)-(x1-x0)*.12}; } return v; } return {otro:v}; }
+  }
+  return null;
+}
+async function abrirCamara(){
+  if (!navigator.mediaDevices?.getUserMedia) { toast('Este navegador no da acceso a la cámara. Usa «Foto».'); return; }
+  $('cam').hidden = false; $('cammsg').textContent = 'Abriendo la cámara…';
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080}}, audio:false});
+  } catch(e) {
+    $('cam').hidden = true;
+    toast(e?.name==='NotAllowedError' ? 'La cámara en vivo no está disponible aquí. Usa «Foto», que abre la cámara del móvil.' : 'No se pudo abrir la cámara: ' + (e?.message||e));
+    return;
+  }
+  const v = $('video'); v.srcObject = stream; await v.play().catch(()=>{});
+  const tr = stream.getVideoTracks()[0];
+  try { const cap = tr.getCapabilities?.(); $('b-torch').hidden = !cap?.torch; if (cap?.torch) tr.applyConstraints({advanced:[{torch:true}]}).catch(()=>{}); if (cap?.focusMode?.includes('continuous')) tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{}); } catch {}
+  $('cammsg').textContent = 'Centra el código de barras en el recuadro';
+  if (!(await detector())) cargaZX().catch(()=>{});
+  scanning = true; bucle();
+}
+async function bucle(){
+  const v = $('video');
+  while (scanning) {
+    if (v.readyState >= 2 && v.videoWidth) {
+      LAST = null; const r = await decodeSource(v, v.videoWidth, v.videoHeight, true).catch(()=>null);
+      if (!scanning) break;
+      if (typeof r === 'string') { const rec = LAST && recorteRango(LAST); leido(r); cerrarCamara(); if (rec) { toast('Etiqueta leída. Leyendo el rango…', true); leeRango(null, rec); } else toast('Etiqueta leída. Elige el rango.', true); break; }
+      if (r?.otro) $('cammsg').textContent = 'Leído ' + r.otro + ': no parece una etiqueta Trazas';
+    }
+    await new Promise(ok=>setTimeout(ok,120));
+  }
+}
+function cerrarCamara(){ scanning = false; stream?.getTracks().forEach(t=>t.stop()); stream = null; $('video').srcObject = null; $('cam').hidden = true; }
+async function leerFoto(f){
+  toast('Buscando el código en la foto…', true);
+  try {
+    const url = URL.createObjectURL(f);
+    const img = new Image(); img.src = url; await img.decode();
+    LAST = null; const r = await decodeSource(img, img.naturalWidth, img.naturalHeight, false);
+    URL.revokeObjectURL(url);
+    if (typeof r === 'string') { leido(r); toast('Etiqueta leída. Leyendo el rango…', true); leeRango(LAST); }
+    else toast(r?.otro ? 'Leído ' + r.otro + ', pero no parece una etiqueta Trazas.' : 'No encuentro el código en la foto. Prueba más cerca y con el código horizontal.');
+  } catch(e) { toast('No se pudo leer la foto: ' + (e?.message||e)); }
+}
+/* ---------- rango: el número grande encima del código de barras ---------- */
+let tessP = null;
+function cargaTess(){
+  return tessP ||= new Promise((ok,ko)=>{ const s=document.createElement('script'); s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+    s.onload=async()=>{ try { const w = await Tesseract.createWorker('eng', 1, {langPath:'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int'}); await w.setParameters({tessedit_char_whitelist:'0123456789', tessedit_pageseg_mode:'6'}); ok(w); } catch(e){ tessP=null; ko(e); } };
+    s.onerror=()=>{ tessP=null; ko(new Error('sin OCR')); }; document.head.append(s); });
+}
+function recorteRango(L){
+  // zona encima del código: desde un poco a la izquierda hasta 60 % de su ancho, y tan alta como 0,75 veces su ancho
+  const w = L.x1 - L.x0, x = Math.max(0, L.x0 - .15*w), y = Math.max(0, L.top - .75*w), cw = .75*w, ch = L.top - y;
+  if (ch < 10) return null;
+  const sc = Math.min(2, 400/cw), cv = document.createElement('canvas'); cv.width = cw*sc; cv.height = ch*sc;
+  const cx = cv.getContext('2d'); cx.fillStyle='#fff'; cx.fillRect(0,0,cv.width,cv.height); cx.drawImage(L.src, x, y, cw, ch, 0, 0, cv.width, cv.height);
+  return cv;
+}
+async function rangoDeImagen(img){
+  const w = await cargaTess(), r = await w.recognize(img, {}, {blocks:true});
+  const lineas = (r.data.blocks||[]).flatMap(b=>b.paragraphs.flatMap(p=>p.lines)).map(l=>({t:l.text.trim(), c:l.confidence}));
+  const c = lineas.filter(l => /^[1-5]$/.test(l.t) && l.c >= 60).sort((a,b)=>b.c-a.c)[0];
+  return c ? +c.t : null;
+}
+async function leeRango(L, img){
+  try {
+    const cv = img || (L && recorteRango(L)); if (!cv) { toast('Etiqueta leída. No veo el rango: elígelo a mano.'); return; }
+    const codeAntes = D.code, rg = await rangoDeImagen(cv);
+    if (D.code !== codeAntes) return;
+    if (rg) { D.rango = rg; snap(); render(); toast('Etiqueta leída. Rango ' + rg + ' leído de la etiqueta: compruébalo.', true); }
+    else toast('Etiqueta leída. No pude leer el rango: elígelo a mano.');
+  } catch { toast('Etiqueta leída. El lector de rango no cargó: elige el rango a mano.'); }
+}
+function leido(v){
+  D.code = String(v).replace(/\D/g,''); $('code').value = D.code;
+  try { navigator.vibrate?.(80); } catch {}
+  pintaLote(); snap();
+  if (!D.piezas) setTimeout(()=>$('piezas').focus(), 50);
+}
+
+/* ---------- avisos ---------- */
+let tt = null, tundo = null;
+function toast(msg, sinUndo, undo){
+  $('ttext').textContent = msg; tundo = undo || null; $('tundo').hidden = !undo; $('toast').hidden = false;
+  clearTimeout(tt); tt = setTimeout(()=>{ $('toast').hidden = true; tundo = null; }, undo ? 7000 : 4500);
+}
+function pregunta(msg, si='Aceptar'){
+  return new Promise(ok => { $('mtext').textContent = msg; $('m-yes').textContent = si; $('modal').hidden = false;
+    const fin = v => { $('modal').hidden = true; $('m-yes').onclick = $('m-no').onclick = null; ok(v); };
+    $('m-yes').onclick = () => fin(true); $('m-no').onclick = () => fin(false); $('m-yes').focus(); });
+}
+
+/* ---------- exportar ---------- */
+function csv(rows){ return '\ufeff' + rows.map(r => r.map(c => { const s = String(c??''); return /[";\n]/.test(s) ? '"' + s.replace(/"/g,'""') + '"' : s; }).join(';')).join('\r\n'); }
+function csvRes(){ const {out} = resumen(); return csv([['Partida','Tipo','Stock PYME','Contado','Diferencia','Estado'], ...out.map(l=>[l.id,tipoDe(l.id),l.stock,l.n,l.n-l.stock,ESTADO[l.estado]])]); }
+function csvConteos(){ return csv([['Fecha','Hora','Local','Lado','Fila','Rango','Partida','Código etiqueta','Piezas','Notas'], ...actuales().sort((a,b)=>a.ts-b.ts).map(c=>{ const d=new Date(c.ts); return [d.toLocaleDateString('es-ES'), d.toLocaleTimeString('es-ES'), c.local, c.lado, c.fila, c.rango, c.lotePyme, "'"+c.codigo, c.piezas, c.nota||'']; })]); }
+async function descargar(nombre, data){
+  try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], {type:'text/csv;charset=utf-8'})); a.download = nombre; document.body.append(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
+  catch { try { await navigator.clipboard.writeText(data.replace(/^\ufeff/,'')); toast('No se pudo descargar: lo he copiado al portapapeles.'); } catch { toast('No se pudo descargar ni copiar.'); } }
+}
+const hoy = () => { const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
+
+/* ---------- borrador que sobrevive a recargas ---------- */
+function snap(){ try { localStorage.setItem(LS+'-draft', JSON.stringify({rango:D.rango, code:D.code, piezas:D.piezas, local:D.local, lado:D.lado, fila:D.fila, tab:D.tab})); } catch {} }
+function restore(o){ if (!o) return; Object.assign(D, {rango:RANGOS.includes(o.rango)?o.rango:null, code:o.code||'', piezas:o.piezas||'', local:LOCALES.includes(o.local)?o.local:'', lado:o.lado||'', fila:o.fila||'', tab:['contar','lista','stock'].includes(o.tab)?o.tab:'contar'}); $('code').value=D.code; $('piezas').value=D.piezas; $('local').value=D.local; $('fila').value=D.fila; }
+$('local').innerHTML = '<option value="">Local…</option>' + LOCALES.map(l=>`<option>${l}</option>`).join('');
+try { restore(JSON.parse(localStorage.getItem(LS+'-draft'))); } catch {}
+
+/* ---------- eventos ---------- */
+for (const t of ['contar','lista','stock']) $('t-'+t).addEventListener('click', () => { D.tab = t; snap(); render(); });
+$('rangos').addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (!b) return; D.rango = +b.dataset.r; snap(); render(); });
+$('code').addEventListener('input', e => { D.code = e.target.value; pintaLote(); snap(); });
+$('piezas').addEventListener('input', e => { D.piezas = e.target.value.replace(/\D/g,''); e.target.value = D.piezas; pintaLote(); snap(); });
+$('local').addEventListener('change', e => { D.local = e.target.value; snap(); pintaLote(); });
+$('lado').addEventListener('click', e => { const b = e.target.closest('[data-lado]'); if (!b) return; D.lado = b.dataset.lado; snap(); render(); });
+$('fila').addEventListener('input', e => { D.fila = e.target.value.replace(/\D/g,''); e.target.value = D.fila; snap(); pintaLote(); });
+const setP = v => { D.piezas = v>0 ? String(v) : ''; $('piezas').value = D.piezas; pintaLote(); snap(); };
+$('b-mas').addEventListener('click', () => setP((+D.piezas||0)+1));
+$('b-menos').addEventListener('click', () => setP((+D.piezas||0)-1));
+$('b-72').addEventListener('click', () => setP(72));
+// Dentro de Google (Apps Script) la página va en un marco sin permiso de cámara en vivo:
+// «Escanear» abre directamente la cámara del móvil (foto) y lee el código de la foto.
+// Por eso, en Google, «En vivo» abre el escáner en una ventana aparte (sin marco), que devuelve el código aquí.
+if (enGS) $('b-scan').textContent = 'Escanear en vivo';
+$('b-scan').addEventListener('click', () => enGS ? abrirVentanaEscaner() : abrirCamara());
+const SCAN_KEY = 'recuento-scan';
+function recibeEscaneo(d){
+  if (!d || d.tipo!=='recuento-scan' || !d.code || d.t < Date.now()-60000) return;
+  if (recibeEscaneo.ult === d.t) return; recibeEscaneo.ult = d.t;
+  if (D.tab!=='contar') { D.tab='contar'; snap(); render(); }
+  leido(d.code);
+  if (d.img) { toast('Etiqueta leída. Leyendo el rango…', true); const im=new Image(); im.onload=()=>leeRango(null, im); im.onerror=()=>toast('Etiqueta leída. Elige el rango a mano.'); im.src=d.img; }
+  else toast('Etiqueta leída en vivo. Elige el rango.', true);
+}
+window.addEventListener('message', e => { if (e.origin === location.origin) recibeEscaneo(e.data); });
+window.addEventListener('storage', e => { if (e.key===SCAN_KEY && e.newValue) { try { recibeEscaneo(JSON.parse(e.newValue)); } catch {} } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { try { recibeEscaneo(JSON.parse(localStorage.getItem(SCAN_KEY)||'null')); } catch {} } });
+function abrirVentanaEscaner(){
+  const html = ESCANER_HTML.replace('__KEY__', SCAN_KEY);
+  const url = URL.createObjectURL(new Blob([html], {type:'text/html'}));
+  const w = window.open(url, '_blank');
+  if (!w) toast('El móvil no dejó abrir la ventana del escáner. Usa «Foto».');
+  setTimeout(()=>URL.revokeObjectURL(url), 60000);
+}
+const ESCANER_HTML = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Escáner</title>
+<style>html,body{margin:0;height:100%;background:#000;color:#fff;font:16px system-ui,sans-serif}video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
+.g{position:fixed;left:6%;right:6%;top:36%;height:28%;border:3px solid rgba(255,255,255,.9);border-radius:12px;box-shadow:0 0 0 100vmax rgba(0,0,0,.35)}.g:after{content:"";position:absolute;left:4%;right:4%;top:50%;height:2px;background:#ff3b30}
+#m{position:fixed;top:14px;left:12px;right:12px;text-align:center;text-shadow:0 1px 3px #000;font-size:17px}
+#b{position:fixed;left:16px;right:16px;bottom:20px;display:flex;gap:10px}#b button{flex:1;height:54px;border:0;border-radius:14px;font:700 19px system-ui;background:#fff;color:#8e1b1b}
+#ok{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:#1f7a4a;font-size:22px;text-align:center;padding:20px}#ok b{font-size:34px;margin:10px 0}</style></head><body>
+<video id="v" playsinline muted></video><div class="g"></div><div id="m">Abriendo la cámara…</div>
+<div id="b"><button id="t" hidden>Linterna</button><button id="x">Volver</button></div>
+<div id="ok">Leída<b id="c"></b><span>Vuelve a la app (botón atrás) si no vuelve sola.</span></div>
+<script>
+const KEY='__KEY__', m=document.getElementById('m'), v=document.getElementById('v');
+const valido=d=>d.length>=12&&d.slice(4,7)==='000'&&+d.slice(2,4)>=1&&+d.slice(2,4)<=53;
+let st=null, run=true, bd=null, zx=null;
+document.getElementById('x').onclick=()=>{fin();window.close();history.back();};
+function fin(){run=false;st&&st.getTracks().forEach(t=>t.stop());}
+function recorte(box){ try{ const w=box.x1-box.x0, x=Math.max(0,box.x0-.15*w), y=Math.max(0,box.top-.75*w), cw=.75*w, ch=box.top-y; if(ch<10) return null;
+  const sc=Math.min(2,400/cw), c=document.createElement('canvas'); c.width=cw*sc; c.height=ch*sc; const k=c.getContext('2d'); k.fillStyle='#fff'; k.fillRect(0,0,c.width,c.height); k.drawImage(v,x,y,cw,ch,0,0,c.width,c.height); return c.toDataURL('image/jpeg',.9); }catch(e){ return null; } }
+function enviar(code, box){
+  const d={tipo:'recuento-scan',code,t:Date.now(),img:box?recorte(box):null};
+  try{localStorage.setItem(KEY,JSON.stringify(d));}catch(e){}
+  try{window.opener&&window.opener.postMessage(d,location.origin);}catch(e){}
+  try{navigator.vibrate&&navigator.vibrate(80);}catch(e){}
+  fin();document.getElementById('c').textContent=code;document.getElementById('ok').style.display='flex';
+  setTimeout(()=>{window.close();},700);
+}
+async function zxing(){ if(zx) return zx; await new Promise((ok,ko)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';s.onload=ok;s.onerror=ko;document.head.append(s);});
+  const Z=window.ZXing,h=new Map();h.set(Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.EAN_13,Z.BarcodeFormat.CODE_128,Z.BarcodeFormat.ITF]);h.set(Z.DecodeHintType.TRY_HARDER,true);const r=new Z.MultiFormatReader();r.setHints(h);return zx={Z,r}; }
+async function leer(){
+  if(bd){ try{ const res=await bd.detect(v); for(const x of res){const d=(x.rawValue||'').replace(/\\D/g,''); if(valido(d)) { const b=x.boundingBox; return {d, box:{x0:b.x,x1:b.x+b.width,top:b.y}}; } if(d) m.textContent='Leído '+d+': no es etiqueta Trazas';} }catch(e){} return null; }
+  const {Z,r}=await zxing(), cv=leer.cv||(leer.cv=document.createElement('canvas')), w=v.videoWidth, h=v.videoHeight, sw=w, sh=h*.4, sc=Math.min(1,1280/sw);
+  cv.width=sw*sc; cv.height=sh*sc; cv.getContext('2d',{willReadFrequently:true}).drawImage(v,0,h*.3,sw,sh,0,0,cv.width,cv.height);
+  try{ const res=r.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv)))), t=res.getText().replace(/\\D/g,''); r.reset(); if(!valido(t)) return null; const pt=res.getResultPoints(), xs=pt.map(q=>q.getX()/sc), ys=pt.map(q=>q.getY()/sc+h*.3), x0=Math.min(...xs), x1=Math.max(...xs); return {d:t, box:{x0,x1,top:Math.min(...ys)-(x1-x0)*.12}}; }catch(e){ r.reset(); return null; }
+}
+(async()=>{
+  try{ if('BarcodeDetector' in window){ const f=await BarcodeDetector.getSupportedFormats(); const want=['ean_13','code_128','itf'].filter(x=>f.includes(x)); if(want.length) bd=new BarcodeDetector({formats:want}); } }catch(e){}
+  try{ st=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false}); }
+  catch(e){ m.textContent='No se pudo abrir la cámara ('+(e.name||e)+'). Vuelve y usa «Foto».'; return; }
+  v.srcObject=st; await v.play().catch(()=>{});
+  const tr=st.getVideoTracks()[0]; try{ const cap=tr.getCapabilities&&tr.getCapabilities(); if(cap&&cap.torch){const b=document.getElementById('t');b.hidden=false;let on=true;tr.applyConstraints({advanced:[{torch:true}]}).catch(()=>{});b.onclick=()=>{on=!on;tr.applyConstraints({advanced:[{torch:on}]}).catch(()=>{});};} if(cap&&cap.focusMode&&cap.focusMode.includes('continuous')) tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{}); }catch(e){}
+  m.textContent='Centra el código de barras en el recuadro';
+  while(run){ if(v.readyState>=2&&v.videoWidth){ const c=await leer(); if(c){ enviar(c.d, c.box); break; } } await new Promise(ok=>setTimeout(ok,90)); }
+})();
+<\/script></body></html>`;
+$('b-cancel').addEventListener('click', cerrarCamara);
+$('b-torch').addEventListener('click', async () => { const tr = stream?.getVideoTracks()[0]; if (!tr) return; const on = !tr.getSettings().torch; try { await tr.applyConstraints({advanced:[{torch:on}]}); } catch {} });
+$('b-foto').addEventListener('click', () => $('f-foto').click());
+$('f-foto').addEventListener('change', e => { const f = e.target.files[0]; e.target.value=''; if (f) leerFoto(f); });
+$('b-save').addEventListener('click', async () => {
+  const p = parse(D.code), pz = +D.piezas;
+  if (!p || p.error || !D.rango || !(pz>0)) return;
+  const id = lotePyme(D.rango, p);
+  const rep = actuales().find(c => c.codigo === p.digits);
+  if (rep && !(await pregunta(`Esta misma etiqueta ya se usó a las ${hora(rep.ts)} (${rep.piezas} piezas, ${rep.local||'sin local'} ${rep.lado||''} fila ${rep.fila||'—'}). Puede que ese bastidor ya esté contado. ¿Guardar igualmente?`, 'Guardar igualmente'))) return;
+  const c = await guardarConteo({recuento:S.cfg.recuento, local:D.local, lado:D.lado, fila:D.fila, nota:$('nota').value.trim(), rango:D.rango, lotePyme:id, codigo:p.digits, piezas:pz, ts:Date.now()});
+  if (!c) return;
+  D.code=''; D.piezas=''; $('code').value=''; $('piezas').value=''; $('nota').value=''; snap(); render();
+  toast(`Guardado: ${pz} piezas en ${id}`, false, () => borrarConteo(c.id));
+});
+document.addEventListener('click', async e => {
+  const d = e.target.closest('[data-del]');
+  if (d) { e.stopPropagation(); const c = S.conteos.find(x=>x.id===d.dataset.del); if (c && await pregunta(`¿Borrar el conteo de ${c.piezas} piezas en ${c.lotePyme} (${hora(c.ts)})?`, 'Borrar')) borrarConteo(c.id); return; }
+  const lf = e.target.closest('[data-lf]'); if (lf) { D.lf = lf.dataset.lf; pintaLista(); return; }
+  const l = e.target.closest('[data-l]'); if (l) { D.abierto = D.abierto===l.dataset.l ? '' : l.dataset.l; pintaRes(); return; }
+  const f = e.target.closest('[data-f]'); if (f) { D.filtro = f.dataset.f; pintaRes(); }
+});
+$('cq').addEventListener('input', pintaCons);
+$('buscar').addEventListener('input', e => { D.q = e.target.value; pintaLista(); });
+document.addEventListener('change', e => {
+  if (e.target.id==='flocal') { D.flocal = e.target.value; pintaRes(); }
+  if (tabla && e.target.dataset.campo) { tabla[e.target.dataset.campo] = +e.target.value; pintaMapper(); }
+  if (tabla && e.target.id==='m-hoja') prepara(e.target.value);
+});
+let rec = null;
+$('b-dictar').addEventListener('click', () => {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (rec) { rec.stop(); return; }
+  if (!SR) { toast('Aquí no hay dictado propio: pulsa el micrófono del teclado del móvil.'); $('nota').focus(); return; }
+  rec = new SR(); rec.lang = 'es-ES'; rec.interimResults = false; rec.continuous = false;
+  const base = $('nota').value;
+  rec.onresult = e => { const t = [...e.results].map(x=>x[0].transcript).join(' '); $('nota').value = (base ? base + ' ' : '') + t; };
+  rec.onerror = e => { toast(e.error==='not-allowed' ? 'El micrófono no está permitido aquí: usa el micrófono del teclado.' : 'No se pudo dictar: usa el micrófono del teclado.'); };
+  rec.onend = () => { rec = null; $('b-dictar').setAttribute('aria-pressed','false'); $('b-dictar').textContent = 'Dictar'; };
+  try { rec.start(); $('b-dictar').setAttribute('aria-pressed','true'); $('b-dictar').textContent = 'Parar'; } catch { rec = null; toast('No se pudo dictar: usa el micrófono del teclado.'); }
+});
+$('tundo').addEventListener('click', () => { tundo?.(); tundo=null; $('toast').hidden = true; });
+$('b-file').addEventListener('click', () => $('f-stock').click());
+$('f-stock').addEventListener('change', e => { const f = e.target.files[0]; e.target.value=''; if (f) leerFichero(f); });
+$('mapper').addEventListener('click', async e => {
+  if (e.target.id!=='b-usar' || !tabla) return;
+  if (S.stock && !(await pregunta('Ya hay un stock cargado en este recuento. ¿Sustituirlo por este fichero? Los conteos no se tocan.', 'Sustituir'))) return;
+  const {filas} = filasTabla();
+  await guardarStock({archivo:tabla.archivo + (tabla.hoja && tabla.hoja!=='CSV' ? ' · ' + tabla.hoja : ''), cargado:Date.now(), filas, conLocal:false, locales:[], ejemplo:!!tabla.ejemplo});
+  tabla = null; $('mapper').innerHTML = ''; toast('Stock cargado.', true); D.tab='stock'; render();
+});
+$('b-demo').addEventListener('click', () => {
+  const rows = [['Nombre del artículo','Nº Serie/Lote','Rango','Año','Sem','Camion','Codigo','Stock'],['Jamón Aragón','02.25321','02',25,32,1,'25321',222],['Jamón Aragón','03.25321','03',25,32,1,'25321',333],['Jamón Aragón Semigraso','05.25321','05',25,32,1,'25321',444],['Jamón DUROC en Proceso','U2.25412','U2',25,41,2,'25412',150],['Jamón D.O.P. en Proceso','D4.25412','D4',25,41,2,'25412',216]];
+  libro = {archivo:'stock de ejemplo', hojas:{'Ejemplo':rows}}; prepara('Ejemplo'); tabla.ejemplo = true;
+});
+$('b-exp').addEventListener('click', () => descargar(`recuento-resultado-${hoy()}.csv`, csvRes()));
+$('b-exp2').addEventListener('click', () => descargar(`recuento-conteos-${hoy()}.csv`, csvConteos()));
+$('b-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(csvRes().replace(/^\ufeff/,'').replace(/;/g,'\t')); toast('Resultado copiado: pégalo en Excel.', true); } catch { toast('No se pudo copiar.'); } });
+$('b-nuevo').addEventListener('click', async () => { if (await pregunta('Empezar un recuento nuevo deja este guardado aparte y arranca con cero conteos. Se mantiene el stock cargado (puedes cargar otro). ¿Seguro?', 'Empezar nuevo')) { await nuevoRecuento(); toast('Recuento nuevo empezado.', true); } });
+document.addEventListener('keydown', e => { if (e.key==='Escape') { if (!$('cam').hidden) cerrarCamara(); } });
+
+render();
+arranque();
+}
+</script>
+</body>
+</html>
