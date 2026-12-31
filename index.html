@@ -1253,21 +1253,58 @@ document.addEventListener('change', e => {
 });
 // Dictar la etiqueta de depósito (JC 31-12): «Reserva 16/08/2026 Fontpaschinger 72 piezas» (o «16 de agosto», o «72 jamones»).
 const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+// Números dichos en letra → cifras. Cada número se compone solo de forma válida (mil, centenas, decenas «y» unidades),
+// así «dieciséis ocho veintiséis» da 16 8 26 y «dos mil veintiséis» da 2026.
+const NUM_U = {cero:0,un:1,uno:1,una:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6,siete:7,ocho:8,nueve:9,diez:10,once:11,doce:12,trece:13,catorce:14,quince:15,
+  dieciseis:16,diecisiete:17,dieciocho:18,diecinueve:19,veinte:20,veintiun:21,veintiuno:21,veintidos:22,veintitres:23,veinticuatro:24,veinticinco:25,
+  veintiseis:26,veintisiete:27,veintiocho:28,veintinueve:29};
+const NUM_D = {treinta:30,cuarenta:40,cincuenta:50,sesenta:60,setenta:70,ochenta:80,noventa:90};
+const NUM_C = {cien:100,ciento:100,doscientos:200,trescientos:300,cuatrocientos:400,quinientos:500,seiscientos:600,setecientos:700,ochocientos:800,novecientos:900};
+function numerosEnLetra(t){
+  const w = t.split(/\s+/), out = [];
+  const esN = x => x in NUM_U || x in NUM_D || x in NUM_C || x === 'mil';
+  for (let i = 0; i < w.length; ) {
+    if (!esN(w[i])) { out.push(w[i++]); continue; }
+    const menor = () => { // hasta 999
+      let v = 0, ok = false;
+      if (w[i] in NUM_C) { v += NUM_C[w[i++]]; ok = true; }
+      if (w[i] in NUM_D) { v += NUM_D[w[i++]]; ok = true; if (w[i] === 'y' && w[i+1] in NUM_U && NUM_U[w[i+1]] < 10) { v += NUM_U[w[i+1]]; i += 2; } }
+      else if (w[i] in NUM_U) { v += NUM_U[w[i++]]; ok = true; }
+      return ok ? v : null;
+    };
+    let v = menor();
+    if (w[i] === 'mil') { i++; v = (v ?? 1) * 1000; const r = menor(); if (r !== null) v += r; }
+    if (v === null) { out.push(w[i++]); continue; }
+    out.push(String(v));
+  }
+  return out.join(' ');
+}
 function parseDictado(txt){
-  let t = ' ' + String(txt||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\bsetiembre\b/g,'septiembre').replace(/\b(primero|uno)\b/g,'1') + ' ';
+  let t = ' ' + String(txt||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\bsetiembre\b/g,'septiembre').replace(/\bprimero\b/g,'1') + ' ';
+  t = ' ' + numerosEnLetra(t.replace(/[,;:]/g,' ').trim()) + ' ';
+  t = t.replace(/\b(guion|guiones|barra|barras|raya|menos)\b/g, '-').replace(/\b(punto)\b/g, '.');
   const o = {};
   if (/\breserv/.test(t)) o.tipo = 'RESERVA'; else if (/\bdeposit/.test(t)) o.tipo = 'DEPOSITO';
   t = t.replace(/\b(reservas?|depositos?)\b/g, ' ');
-  const dos = n => String(n).padStart(2,'0');
-  const anio = (y, m, d) => { if (y) return y < 100 ? 2000 + y : y; const h = new Date(), a = h.getFullYear(); return new Date(a, m-1, d) > h ? a - 1 : a; };
-  let m = t.match(/\b(\d{1,2})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(\d{2,4})\b/) || t.match(/\b(\d{1,2})\s+(\d{1,2})\s+(\d{4})\b/);
-  if (m && +m[2] >= 1 && +m[2] <= 12) { o.fecha = `${dos(m[1])}/${dos(m[2])}/${anio(+m[3], +m[2], +m[1])}`; t = t.replace(m[0], ' '); }
-  else if ((m = t.match(new RegExp('\\b(\\d{1,2})\\s+de\\s+(' + MESES.join('|') + ')(?:\\s+(?:de|del)\\s+(\\d{2,4}))?')))) {
-    const mes = MESES.indexOf(m[2]) + 1; o.fecha = `${dos(m[1])}/${dos(mes)}/${anio(m[3] ? +m[3] : 0, mes, +m[1])}`; t = t.replace(m[0], ' ');
-  }
+  // Piezas primero: número seguido de piezas/jamones/unidades
+  let m;
   if ((m = t.match(/\b(\d{1,4})\s*(piezas?|jamones?|pzs?|unidades)\b/))) { o.pzs = String(+m[1]); t = t.replace(m[0], ' '); }
-  else if ((m = t.match(/\b(\d{1,4})\b(?!.*\b\d)/))) { o.pzs = String(+m[1]); t = t.replace(m[0], ' '); }
-  const resto = t.replace(/\b(cliente|de|del|la|el|los|las|y|con|para|fecha|piezas?|jamones?)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const dos = n => String(n).padStart(2,'0');
+  const anio = (y, mes, d) => { if (y) return y < 100 ? 2000 + y : y; const h = new Date(), a = h.getFullYear(); return new Date(a, mes-1, d) > h ? a - 1 : a; };
+  const S = '\\s*[\\/\\-.]?\\s*';
+  const Y = '(20\\s?\\d{2}|\\d{2})';
+  // día mes año con números: 16/08/2026, 16-8-26, 16 8 26, 16 08 20 26, 16 - 8 (sin año)
+  const reNum = new RegExp('(?:^|\\s)(\\d{1,2})' + S + '(\\d{1,2})(?:' + S + Y + ')?(?=\\s|$)');
+  const reMes = new RegExp('(?:^|\\s)(\\d{1,2})\\s+(?:de\\s+)?(' + MESES.join('|') + ')(?:\\s+(?:de\\s+|del\\s+)?' + Y + ')?(?=\\s|$)');
+  if ((m = t.match(reMes))) {
+    const mes = MESES.indexOf(m[2]) + 1, y = m[3] ? +m[3].replace(/\s/g,'') : 0;
+    o.fecha = `${dos(m[1])}/${dos(mes)}/${anio(y, mes, +m[1])}`; t = t.replace(m[0], ' ');
+  } else if ((m = t.match(reNum)) && +m[1] >= 1 && +m[1] <= 31 && +m[2] >= 1 && +m[2] <= 12) {
+    const y = m[3] ? +m[3].replace(/\s/g,'') : 0;
+    o.fecha = `${dos(m[1])}/${dos(m[2])}/${anio(y, +m[2], +m[1])}`; t = t.replace(m[0], ' ');
+  }
+  if (!o.pzs && (m = t.match(/\b(\d{1,4})\b(?!.*\b\d)/))) { o.pzs = String(+m[1]); t = t.replace(m[0], ' '); }
+  const resto = t.replace(/\b(cliente|de|del|la|el|los|las|y|con|para|fecha|piezas?|jamones?)\b/g, ' ').replace(/[\-\/.]/g, ' ').replace(/\s+/g, ' ').trim();
   o.texto = resto;
   if (resto) { const exacto = casaCliente(resto); const l = sugiereClientes(resto); o.cli = exacto || (l.length === 1 ? l[0] : ''); o.opciones = l; }
   return o;
