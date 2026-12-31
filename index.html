@@ -1282,19 +1282,55 @@ function aplicaDictado(txt){
   if (!o.cli && o.texto) { const c = $('d-cli'); c.value = o.texto; c.focus(); pintaSugCli(); }
   toast(`Oído: «${txt}». ${falta.length ? 'Falta: ' + falta.join(', ') + (falta.includes('cliente') && o.opciones?.length ? ' (elige el cliente en la lista)' : ' (complétalo a mano)') + '. ' : ''}Compruébalo y escanea la etiqueta del jamón.`, true);
 }
-let recDep = null;
+// Dictado continuo (JC 31-12): pitido y vibración cuando ya escucha (para no perder la primera palabra),
+// se reengancha solo si hay pausas y termina al decir «fin» o al volver a tocar el botón (máximo 30 s).
+// Seguridad (JC 31-12): se cierra solo tras 8 s sin oír nada o 30 s en total, y se interpreta lo oído.
+let recDep = null, dictaFin = false, dictaPrevio = '', dictaSesion = '', dictaHasta = 0, dictaSilencio = null, dictaCierre = null, dictaAcabado = true, dictaId = 0;
+function vigila(){ clearTimeout(dictaSilencio); dictaSilencio = setTimeout(paraDictado, 8000); }
+function paraDictado(){ dictaFin = true; try { recDep?.stop(); } catch {} clearTimeout(dictaCierre); dictaCierre = setTimeout(acabaDictado, 1500); }
+function pitido(hz = 880){ try { const a = new (window.AudioContext||window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = hz; g.gain.value = .15; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + .15); setTimeout(()=>a.close(), 400); } catch {} try { navigator.vibrate?.(80); } catch {} }
+const textoDictado = () => (dictaPrevio + ' ' + dictaSesion).replace(/\s+/g,' ').trim();
+const sinFin = t => t.replace(/\bfin\b.*$/i, '').trim();
+function verDictado(escuchando){
+  const b = $('b-depdicta'), i = $('d-dicta');
+  b.setAttribute('aria-pressed', escuchando ? 'true' : 'false');
+  b.textContent = escuchando ? 'Escuchando… (di FIN)' : 'Dictar';
+  b.style.background = escuchando ? '#c62828' : ''; b.style.color = escuchando ? '#fff' : '';
+  if (escuchando) { i.hidden = false; i.readOnly = true; i.value = textoDictado() || 'Habla ahora: tipo, fecha, cliente y piezas… y di FIN'; }
+}
+function acabaDictado(){
+  if (dictaAcabado) return; dictaAcabado = true; clearTimeout(dictaSilencio); dictaSilencio = null; clearTimeout(dictaCierre);
+  const t = sinFin(textoDictado());
+  pitido(440); recDep = null; verDictado(false); const i = $('d-dicta'); i.hidden = true; i.readOnly = false;
+  if (t) aplicaDictado(t); else toast('No se oyó nada. Vuelve a pulsar Dictar.');
+}
+function arrancaDictado(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const r = new SR(); r.lang = 'es-ES'; r.interimResults = true; r.continuous = true; recDep = r; dictaSesion = '';
+  r.onstart = () => { if (!dictaSilencio) { pitido(); vigila(); } verDictado(true); }; // el silencio se mide desde el primer arranque y cada palabra oída, no en cada reenganche
+  r.onresult = e => {
+    dictaSesion = [...e.results].map(x => x[0].transcript).join(' ');
+    verDictado(true); vigila();
+    if (/\bfin\b/i.test(dictaSesion)) paraDictado();
+  };
+  r.onerror = e => { if (e.error === 'not-allowed') { dictaFin = true; toast('El micrófono no está permitido aquí.'); } };
+  r.onend = () => {
+    dictaPrevio = textoDictado(); dictaSesion = '';
+    if (!dictaFin && Date.now() < dictaHasta) { try { arrancaDictado(); return; } catch {} }
+    acabaDictado();
+  };
+  r.start();
+}
+window.__dicSt = () => ({acabado: dictaAcabado, rec: !!recDep, texto: textoDictado(), boton: $('b-depdicta').textContent});
 $('b-depdicta').addEventListener('click', () => {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition, b = $('b-depdicta');
-  if (recDep) { recDep.stop(); return; }
-  if (!SR) { const i = $('d-dicta'); i.hidden = false; i.value = ''; i.focus(); toast('Pulsa el micrófono del teclado y di, por ejemplo: Reserva 16/08/2026 Fontpaschinger 72 piezas.'); return; }
-  recDep = new SR(); recDep.lang = 'es-ES'; recDep.interimResults = false; recDep.continuous = false;
-  let oido = '';
-  recDep.onresult = e => { oido = [...e.results].map(x=>x[0].transcript).join(' '); };
-  recDep.onerror = e => { toast(e.error==='not-allowed' ? 'El micrófono no está permitido aquí.' : e.error==='no-speech' ? 'No se oyó nada. Vuelve a pulsar Dictar.' : 'No se pudo dictar.'); };
-  recDep.onend = () => { recDep = null; b.setAttribute('aria-pressed','false'); b.textContent = 'Dictar'; if (oido) aplicaDictado(oido); };
-  try { recDep.start(); b.setAttribute('aria-pressed','true'); b.textContent = 'Parar'; toast('Escuchando: di tipo, fecha, cliente y piezas.'); } catch { recDep = null; toast('No se pudo dictar.'); }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!dictaAcabado) { paraDictado(); return; }
+  if (!SR) { const i = $('d-dicta'); i.hidden = false; i.readOnly = false; i.value = ''; i.focus(); toast('Pulsa el micrófono del teclado y di, por ejemplo: Reserva 16/08/2026 Fontpaschinger 72 piezas.'); return; }
+  dictaFin = false; dictaAcabado = false; dictaSilencio = null; dictaPrevio = ''; dictaSesion = ''; dictaHasta = Date.now() + 30000;
+  const id = ++dictaId; setTimeout(() => { if (!dictaAcabado && id === dictaId) paraDictado(); }, 30000);
+  try { arrancaDictado(); } catch { dictaAcabado = true; recDep = null; toast('No se pudo dictar.'); }
 });
-$('d-dicta').addEventListener('change', e => { const v = e.target.value.trim(); if (v) { e.target.hidden = true; aplicaDictado(v); } });
+$('d-dicta').addEventListener('change', e => { if (e.target.readOnly) return; const v = sinFin(e.target.value.trim()); if (v) { e.target.hidden = true; aplicaDictado(v); } });
 let rec = null;
 $('b-dictar').addEventListener('click', () => {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
