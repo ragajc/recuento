@@ -1232,7 +1232,7 @@ $('b-save').addEventListener('click', async () => {
   const rep = actuales().find(c => c.codigo === p.digits);
   if (rep && !(await pregunta(`Esta misma etiqueta ya se usó a las ${hora(rep.ts)} (${rep.piezas} piezas, ${rep.local||'sin local'} ${rep.lado||''} fila ${rep.fila||'—'}). Puede que ese bastidor ya esté contado. ¿Guardar igualmente?`, 'Guardar igualmente'))) return;
   const extra = esDepV() ? {modo:'deposito', depNum:D.dep.num, depTipo:D.dep.tipo, depFecha:D.dep.fecha, depCliente:D.dep.cli, depPiezas:D.dep.pzs} : {};
-  const c = await guardarConteo({...extra, recuento:S.cfg.recuento, local:D.local, lado:D.lado, fila:D.fila, nota:conMarca($('nota').value.trim(), marcaDe(p)), rango:D.rango, lotePyme:id, codigo:p.digits, piezas:pz, ts:Date.now()});
+  const c = await guardarConteo({...extra, recuento:S.cfg.recuento, local:D.local, lado:D.lado, fila:D.fila, nota:conMarca([$('nota').value.trim(), esDepV() && D.dep.dictado ? `Dictado: «${D.dep.dictado}»` : ''].filter(Boolean).join(' · '), marcaDe(p)), rango:D.rango, lotePyme:id, codigo:p.digits, piezas:pz, ts:Date.now()});
   if (!c) return;
   D.code=''; D.piezas=''; $('code').value=''; $('piezas').value=''; $('nota').value=''; snap(); render();
   toast(`Guardado: ${pz} piezas en ${id}`, false, () => borrarConteo(c.id));
@@ -1312,13 +1312,14 @@ function parseDictado(txt){
 window.__dicta = parseDictado;
 function aplicaDictado(txt){
   const o = parseDictado(txt);
-  D.dep = {...(D.dep||{}), num: '', tipo: o.tipo || '', fecha: o.fecha || '', cli: o.cli || '', pzs: o.pzs || ''};
+  D.dep = {...(D.dep||{}), num: '', tipo: o.tipo || '', fecha: o.fecha || '', cli: o.cli || '', pzs: o.pzs || '', dictado: txt};
   D.code = ''; $('code').value = ''; D.piezas = o.pzs || ''; $('piezas').value = D.piezas;
   snap(); render();
   const falta = ['tipo','fecha','cli','pzs'].filter(k=>!D.dep[k]).map(k=>({tipo:'tipo',fecha:'fecha',cli:'cliente',pzs:'piezas'}[k]));
   if (!o.cli && o.texto) { const c = $('d-cli'); c.value = o.texto; c.focus(); pintaSugCli(); }
   toast(`Oído: «${txt}». ${falta.length ? 'Falta: ' + falta.join(', ') + (falta.includes('cliente') && o.opciones?.length ? ' (elige el cliente en la lista)' : ' (complétalo a mano)') + '. ' : ''}Compruébalo y escanea la etiqueta del jamón.`, true);
 }
+// JC 31-12: la transcripción del dictado se guarda en Notas de cada partida de ese depósito, por si hay algún error.
 // Dictado continuo (JC 31-12): pitido y vibración cuando ya escucha (para no perder la primera palabra),
 // se reengancha solo si hay pausas y termina al decir «fin» o al volver a tocar el botón (máximo 30 s).
 // Seguridad (JC 31-12): se cierra solo tras 8 s sin oír nada o 30 s en total, y se interpreta lo oído.
@@ -1358,7 +1359,7 @@ function arrancaDictado(){
   };
   r.start();
 }
-window.__dicSt = () => ({acabado: dictaAcabado, rec: !!recDep, texto: textoDictado(), boton: $('b-depdicta').textContent});
+window.__dicSt = () => ({dictado: D.dep?.dictado, acabado: dictaAcabado, rec: !!recDep, texto: textoDictado(), boton: $('b-depdicta').textContent});
 $('b-depdicta').addEventListener('click', () => {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!dictaAcabado) { paraDictado(); return; }
