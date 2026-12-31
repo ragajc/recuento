@@ -463,6 +463,8 @@ function casaCliente(leido){
   // a: cuánto de lo leído está en el nombre; b: cuánto del nombre se ha leído. Vale si se lee casi todo el nombre (aunque haya basura alrededor)
   // o si lo leído es casi todo del nombre y cubre al menos la mitad (etiqueta con el nombre más corto que en PYME).
   const pts = [...vistos].map(([k,c]) => { const C = k.split(' '), a = cubre(L,C), b = cubre(C,L); return [c, (b >= .75 || (a >= .8 && b >= .5)) ? (a+b)/2 : 0]; }).sort((x,y)=>y[1]-x[1]);
+  // Si todo lo leído está dentro de dos o más nombres («jose luis» → Arellano y Muñoz Llorente), es dudoso: se elige en la lista.
+  if ([...vistos].filter(([k]) => cubre(L, k.split(' ')) >= .9).length > 1) return '';
   return pts[0][1] > 0 && pts[0][1] - (pts[1]?.[1]||0) >= .1 ? pts[0][0] : '';
 }
 // Dictado real en Android (JC 31-12): «Fontpaschinger» se oye «fon patchinger» o «fond patchinger». Se compara por sonido:
