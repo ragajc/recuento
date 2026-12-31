@@ -39,7 +39,7 @@ h2{font:700 20px/1.1 "Barlow Condensed",sans-serif;margin:18px 0 8px}
 .rangos button{height:60px!important;font-size:28px!important}
 .rangos button{height:52px;border-radius:12px;border:2px solid var(--line);background:var(--card);font:700 24px "Barlow Condensed",sans-serif}
 .rangos button[aria-pressed=true]{background:var(--ham);border-color:var(--ham);color:#fff}
-.scanrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.scanrow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px}
 .big{height:58px;border-radius:14px;border:0;background:var(--ham);color:#fff;font:700 21px "Barlow Condensed",sans-serif;padding:0 16px}
 .sec{height:58px;border-radius:14px;border:2px solid var(--ham);background:none;color:var(--ink);font:600 17px "Barlow Condensed",sans-serif;padding:0 14px}
 .ghost{height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 14px}
@@ -198,6 +198,9 @@ input.code{height:46px;margin-top:6px!important}
 @media(prefers-reduced-motion:no-preference){.prog i,.lrow .bar i{transition:width .3s}}
 /* JC 31-12: en Depósitos el Dictar de notas se confundía con el de la etiqueta y lo dictado acababa en Notas: solo queda el de la etiqueta */
 body.dep #b-dictar{display:none}
+/* JC 31-12: tres botones por fila (Escanear, Foto, Dictar): textos en una línea en un móvil de 360 px */
+#b-depscan,#b-scan{font-size:15px;white-space:nowrap;padding-left:4px;padding-right:4px}
+#b-depdicta,#b-pardicta,#b-foto,#b-depfoto{padding-left:8px;padding-right:8px}
 </style>
 </head>
 <body>
@@ -219,7 +222,7 @@ body.dep #b-dictar{display:none}
 <main class="wrap">
 <section id="p-contar">
   <div class="depcard" id="depcard" hidden>
-    <div class="scanrow" style="grid-template-columns:minmax(0,1fr) auto auto"><button class="big" id="b-depscan">Escanear</button><button class="sec" id="b-depfoto">Foto</button><button class="sec" id="b-depdicta" type="button">🎤 Dictar</button></div>
+    <div class="scanrow" style="grid-template-columns:minmax(0,1fr) auto auto"><button class="big" id="b-depscan">Escan. depósito</button><button class="sec" id="b-depfoto">Foto</button><button class="sec" id="b-depdicta" type="button">🎤 Dictar</button></div>
     <input id="d-dicta" autocomplete="off" placeholder="Dicta con el micrófono del teclado: Reserva 16/08/2026 Fontpaschinger 72 piezas" aria-label="Dictar la etiqueta" hidden style="width:100%;height:36px;margin-top:6px;box-sizing:border-box">
     <input type="file" id="f-depfoto" accept="image/*" capture="environment" hidden>
     <div class="depf">
@@ -236,6 +239,7 @@ body.dep #b-dictar{display:none}
   <div class="scanrow" id="scanrow">
     <button class="big" id="b-scan">Escanear etiqueta</button>
     <button class="sec" id="b-foto">Foto</button>
+    <button class="sec" id="b-pardicta" type="button">🎤 Dictar</button>
   </div>
   <input type="file" id="f-foto" accept="image/*" capture="environment" hidden>
   <input class="code" id="code" inputmode="numeric" autocomplete="off" placeholder="o teclea el código" style="margin-top:8px" aria-label="Código de barras">
@@ -1255,7 +1259,7 @@ $('b-save').addEventListener('click', async () => {
   const p = parse(D.code), pz = +D.piezas;
   if (!p || p.error || !D.rango || !(pz>0)) return;
   const id = lotePyme(D.rango, p);
-  const rep = actuales().find(c => c.codigo === p.digits);
+  const rep = p.digits.length > 8 && actuales().find(c => c.codigo === p.digits); // un código dictado (8 cifras) es la partida, no una etiqueta concreta
   if (rep && !(await pregunta(`Esta misma etiqueta ya se usó a las ${hora(rep.ts)} (${rep.piezas} piezas, ${rep.local||'sin local'} ${rep.lado||''} fila ${rep.fila||'—'}). Puede que ese bastidor ya esté contado. ¿Guardar igualmente?`, 'Guardar igualmente'))) return;
   const extra = esDepV() ? {modo:'deposito', depNum:D.dep.num, depTipo:D.dep.tipo, depFecha:D.dep.fecha, depCliente:D.dep.cli, depPiezas:D.dep.pzs} : {};
   const c = await guardarConteo({...extra, recuento:S.cfg.recuento, local:D.local, lado:D.lado, fila:D.fila, nota:conMarca($('nota').value.trim(), marcaDe(p)), rango:D.rango, lotePyme:id, codigo:p.digits, piezas:pz, ts:Date.now()});
@@ -1340,6 +1344,35 @@ function parseDictado(txt){
   return o;
 }
 window.__dicta = parseDictado;
+// Dictado de partida (JC 31-12): «rango 3, 25301», leído agrupado («veinticinco treinta uno») o cifra a cifra.
+// Tras «rango» la 1ª cifra es el rango y las 5 siguientes la partida AASSC (año, semana, camión). Sin «rango»: 6 cifras = rango + partida, 5 = solo partida.
+function parseDictadoPartida(txt){
+  let t = ' ' + String(txt||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'') + ' ';
+  t = t.replace(/(\d)\.(\d)/g, '$1 $2').replace(/[\-:\/,;.]/g, ' ').replace(/([a-z])(\d)/g, '$1 $2').replace(/(\d)([a-z])/g, '$1 $2');
+  t = ' ' + numerosEnLetra(t.trim()) + ' ';
+  const o = {}; let m;
+  if ((m = t.match(/\b(\d{1,4})\s*(piezas?|pzs?|jamon(?:es)?)\b/))) { o.pzs = String(+m[1]); t = t.replace(m[0], ' '); }
+  let cifras;
+  if ((m = t.match(/\brango\b(.*)$/))) { cifras = (m[1].match(/\d+/g) || []).join(''); o.rango = cifras.slice(0, 1); cifras = cifras.slice(1); }
+  else { cifras = (t.match(/\d+/g) || []).join(''); if (cifras.length === 6) { o.rango = cifras[0]; cifras = cifras.slice(1); } }
+  if (o.rango && !/^[1-5]$/.test(o.rango)) { o.error = `el rango oído (${o.rango}) no es de 1 a 5`; o.rango = ''; }
+  if (cifras.length === 5) { const p = parse(cifras.slice(0,4) + '000' + cifras[4]); if (p && !p.error) o.partida = cifras; else o.error = o.error || `la semana ${cifras.slice(2,4)} no es válida`; }
+  else if (!o.error) o.error = cifras ? `la partida oída (${cifras}) no tiene 5 cifras` : 'no se oyó la partida';
+  return o;
+}
+window.__dictaPar = parseDictadoPartida;
+function aplicaDictadoPartida(txt){
+  const o = parseDictadoPartida(txt);
+  if (o.rango) D.rango = o.rango;
+  if (o.partida) { D.code = o.partida.slice(0,4) + '000' + o.partida[4]; $('code').value = D.code; }
+  if (o.pzs) { D.piezas = o.pzs; $('piezas').value = o.pzs; }
+  const n = `Dictado partida: «${txt}»`;
+  $('nota').value = esDepV() && D.dep.dictado ? notaDictado() + ' · ' + n : n;
+  snap(); render();
+  const falta = [!D.rango && 'rango', !o.partida && 'partida'].filter(Boolean);
+  llamar('dictado', {texto: txt, tipo: 'PARTIDA ' + (D.rango && o.partida ? D.rango + '.' + o.partida : ''), pzs: o.pzs || '', falta: [o.error, ...falta].filter(Boolean).join(', '), ua: navigator.userAgent}).catch(()=>{});
+  toast(`Oído: «${txt}». ` + (o.error ? `Ojo: ${o.error}. ` : '') + (falta.length ? 'Falta: ' + falta.join(', ') + '.' : `Partida ${D.rango}.${o.partida}: pon las piezas y guarda.`), true);
+}
 function notaDictado(){ return `Dictado: «${D.dep.dictado}»`; }
 function fechaConAnio(f){ return /^\s*\d{1,2}\s*[\/.\-]\s*\d{1,2}\s*[\/.\-]\s*(\d{4}|\d{2})\s*$/.test(f || ''); }
 function aplicaDictado(txt){
@@ -1357,6 +1390,7 @@ function aplicaDictado(txt){
 // Dictado continuo (JC 31-12): pitido y vibración cuando ya escucha (para no perder la primera palabra),
 // se reengancha solo si hay pausas y termina al decir «fin» o al volver a tocar el botón (máximo 30 s).
 // Seguridad (JC 31-12): se cierra solo tras 8 s sin oír nada o 30 s en total, y se interpreta lo oído.
+let dictaModo = 'dep'; // 'dep' = etiqueta de depósito, 'par' = partida (rango + AASSC)
 let recDep = null, dictaFin = false, dictaPrevio = '', dictaSesion = '', dictaHasta = 0, dictaSilencio = null, dictaCierre = null, dictaAcabado = true, dictaId = 0;
 function vigila(){ clearTimeout(dictaSilencio); dictaSilencio = setTimeout(paraDictado, 8000); }
 function paraDictado(){ dictaFin = true; try { recDep?.stop(); } catch {} clearTimeout(dictaCierre); dictaCierre = setTimeout(acabaDictado, 1500); }
@@ -1364,17 +1398,18 @@ function pitido(hz = 880){ try { const a = new (window.AudioContext||window.webk
 const textoDictado = () => (dictaPrevio + ' ' + dictaSesion).replace(/\s+/g,' ').trim();
 const sinFin = t => t.replace(/\bfin\b.*$/i, '').trim();
 function verDictado(escuchando){
-  const b = $('b-depdicta'), i = $('d-dicta');
+  const b = $(dictaModo === 'par' ? 'b-pardicta' : 'b-depdicta'), i = $('d-dicta');
+  if (escuchando && i.previousElementSibling !== b.parentElement) b.parentElement.after(i);
   b.setAttribute('aria-pressed', escuchando ? 'true' : 'false');
   b.textContent = escuchando ? 'Escuchando… (di FIN)' : '🎤 Dictar';
   b.style.background = escuchando ? '#c62828' : ''; b.style.color = escuchando ? '#fff' : '';
-  if (escuchando) { i.hidden = false; i.readOnly = true; i.value = textoDictado() || 'Habla ahora: tipo, fecha, cliente y piezas… y di FIN'; }
+  if (escuchando) { i.hidden = false; i.readOnly = true; i.value = textoDictado() || (dictaModo === 'par' ? 'Habla ahora: rango 3, partida 2 5 3 0 1… y di FIN' : 'Habla ahora: tipo, fecha, cliente y piezas… y di FIN'); }
 }
 function acabaDictado(){
   if (dictaAcabado) return; dictaAcabado = true; clearTimeout(dictaSilencio); dictaSilencio = null; clearTimeout(dictaCierre);
   const t = sinFin(textoDictado());
   pitido(440); recDep = null; verDictado(false); const i = $('d-dicta'); i.hidden = true; i.readOnly = false;
-  if (t) aplicaDictado(t); else { toast('No se oyó nada. Vuelve a pulsar Dictar.'); llamar('dictado', {texto: '(no se oyó nada) ' + textoDictado(), ua: navigator.userAgent}).catch(()=>{}); }
+  if (t) (dictaModo === 'par' ? aplicaDictadoPartida : aplicaDictado)(t); else { toast('No se oyó nada. Vuelve a pulsar Dictar.'); llamar('dictado', {texto: '(no se oyó nada) ' + textoDictado(), ua: navigator.userAgent}).catch(()=>{}); }
 }
 function arrancaDictado(){
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -1394,15 +1429,18 @@ function arrancaDictado(){
   r.start();
 }
 window.__dicSt = () => ({dictado: D.dep?.dictado, acabado: dictaAcabado, rec: !!recDep, texto: textoDictado(), boton: $('b-depdicta').textContent});
-$('b-depdicta').addEventListener('click', () => {
+function empiezaDictado(modo){
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!dictaAcabado) { paraDictado(); return; }
-  if (!SR) { const i = $('d-dicta'); i.hidden = false; i.readOnly = false; i.value = ''; i.focus(); toast('Pulsa el micrófono del teclado y di, por ejemplo: Reserva 16/08/2026 Fontpaschinger 72 piezas.'); return; }
+  dictaModo = modo;
+  if (!SR) { const i = $('d-dicta'); $(modo === 'par' ? 'b-pardicta' : 'b-depdicta').parentElement.after(i); i.hidden = false; i.readOnly = false; i.value = ''; i.focus(); toast('Pulsa el micrófono del teclado y di, por ejemplo: Reserva 16/08/2026 Fontpaschinger 72 piezas.'); return; }
   dictaFin = false; dictaAcabado = false; dictaSilencio = null; dictaPrevio = ''; dictaSesion = ''; dictaHasta = Date.now() + 30000;
   const id = ++dictaId; setTimeout(() => { if (!dictaAcabado && id === dictaId) paraDictado(); }, 30000);
   try { arrancaDictado(); } catch { dictaAcabado = true; recDep = null; toast('No se pudo dictar.'); }
-});
-$('d-dicta').addEventListener('change', e => { if (e.target.readOnly) return; const v = sinFin(e.target.value.trim()); if (v) { e.target.hidden = true; aplicaDictado(v); } });
+}
+$('b-depdicta').addEventListener('click', () => empiezaDictado('dep'));
+$('b-pardicta').addEventListener('click', () => empiezaDictado('par'));
+$('d-dicta').addEventListener('change', e => { if (e.target.readOnly) return; const v = sinFin(e.target.value.trim()); if (v) { e.target.hidden = true; (dictaModo === 'par' ? aplicaDictadoPartida : aplicaDictado)(v); } });
 let rec = null;
 $('b-dictar').addEventListener('click', () => {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
