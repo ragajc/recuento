@@ -640,6 +640,9 @@ function pintaRes(){
 function pintaStock(){
   if (D.tab!=='stock') return;
   const st = S.stock;
+  // Con el stock ya cargado en la hoja no se ofrece subir otro fichero desde el móvil (JC 31-12: la leyenda confundía).
+  $('admin').querySelector('summary').textContent = st ? `Encargado: stock de PYME ya cargado (${new Set(st.filas.map(r=>r.lote)).size} lotes)` : 'Encargado: cargar stock de PYME y recuento';
+  $('admin').querySelector('.drop').hidden = !!st;
   $('stockinfo').innerHTML = st ? `<div class="note"><b>Cargado:</b> ${esc(st.archivo)} · ${fecha(st.cargado)}<br>${st.filas.length} filas · ${new Set(st.filas.map(r=>r.lote)).size} lotes · ${st.filas.reduce((a,r)=>a+r.cant,0)} piezas${st.conLocal?' · con columna de local':''}${st.ejemplo?'<br><span class="sample">Son datos de ejemplo, no tu stock real.</span>':''}</div>` : '<p class="hint">Aún no hay stock cargado para este recuento.</p>';
 }
 
