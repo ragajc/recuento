@@ -147,6 +147,11 @@ body.dep{--ham:#1d4e89;--ham2:#2f6db5}
 .depf{display:grid;grid-template-columns:1.3fr 1fr 1.3fr .8fr;gap:5px;margin-top:6px}
 .depf input,.depf select{height:34px;border:1px solid var(--line);border-radius:8px;padding:0 6px;font:15px Barlow,system-ui,sans-serif;background:var(--bg);color:var(--ink);min-width:0}
 .depf .ancho{grid-column:1/-1}
+.sug{grid-column:1/-1;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg)}
+.sug[hidden]{display:none}
+.sug button{all:unset;padding:9px 8px;font:15px Barlow,system-ui,sans-serif;color:var(--ink);border-top:1px solid var(--line);cursor:pointer}
+.sug button:first-child{border-top:0;font-weight:600}
+.sug button b{color:#1a56c4}
 .row .dp{font-size:12px;color:var(--ham)}
 /* compacto: todo Contar en una pantalla de móvil */
 .partinfo{margin:6px 0 0;padding:6px 10px;border-radius:10px;background:#f4f1ec;font-size:15px;line-height:1.35;text-align:center}
@@ -215,7 +220,7 @@ input.code{height:46px;margin-top:6px!important}
       <input id="d-num" inputmode="numeric" autocomplete="off" placeholder="Nº" aria-label="Número de depósito">
       <input id="d-fecha" autocomplete="off" placeholder="Fecha" aria-label="Fecha del depósito">
       <input id="d-pzs" inputmode="numeric" autocomplete="off" placeholder="Pzs" aria-label="Piezas en la etiqueta">
-      <input id="d-cli" list="dl-cli" autocomplete="off" placeholder="Cliente" aria-label="Cliente" class="ancho"><datalist id="dl-cli"></datalist>
+      <input id="d-cli" autocomplete="off" placeholder="Cliente (teclea cualquier parte del nombre)" aria-label="Cliente" class="ancho"><div class="sug" id="sug-cli" role="listbox" hidden></div>
     </div>
   </div>
   <span class="lbl" id="l-rango">Rango</span>
@@ -380,9 +385,46 @@ function aplica(r){
 let CLIENTES = (()=>{ try { return JSON.parse(localStorage.getItem('recuento-clientes')||'[]'); } catch { return []; } })();
 function ponClientes(l){
   CLIENTES = l; try { localStorage.setItem('recuento-clientes', JSON.stringify(l)); } catch {}
-  const dl = $('dl-cli'); if (!dl) return; dl.textContent = '';
-  for (const n of l) { const o = document.createElement('option'); o.value = n; dl.append(o); }
 }
+// Autocompletar cliente: vale cualquier trozo del nombre (no hace falta empezar por el principio), sin tildes ni mayúsculas,
+// y tolera faltas leves. Primero el más probable.
+const normCli = t => String(t||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+function sugiereClientes(q, max = 6){
+  const Q = normCli(q); if (!Q) return [];
+  const qt = Q.split(' ');
+  const pts = [];
+  for (const c of CLIENTES) {
+    const N = normCli(c), nt = N.split(' ');
+    let p = 0;
+    if (N.startsWith(Q)) p = 100;
+    else if ((' ' + N).includes(' ' + Q)) p = 85;
+    else if (N.includes(Q)) p = 70;
+    else if (qt.every(a => nt.some(w => w.includes(a)))) p = 60;
+    else if (qt.every(a => a.length >= 3 && nt.some(w => lev(a, w.slice(0, a.length)) <= 1))) p = 50; // faltas leves al principio de cada palabra
+    else { const f = cubre(qt.filter(a => a.length > 1), nt); if (f >= .6) p = 40 * f; }
+    if (p) pts.push([c, p - N.length / 1000]);
+  }
+  return pts.sort((a, b) => b[1] - a[1]).slice(0, max).map(x => x[0]);
+}
+function pintaSugCli(){
+  const box = $('sug-cli'), inp = $('d-cli'); if (!box || !inp) return;
+  const q = inp.value, l = document.activeElement === inp ? sugiereClientes(q) : [];
+  box.textContent = '';
+  if (!l.length || (l.length === 1 && l[0] === q)) { box.hidden = true; return; }
+  const Q = normCli(q);
+  for (const c of l) {
+    const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'option');
+    const N = normCli(c), i = N.indexOf(Q);
+    // resalta el trozo tecleado cuando aparece tal cual (las posiciones coinciden: normCli no cambia la longitud salvo espacios dobles)
+    if (i >= 0 && N.length === c.length) { b.append(c.slice(0, i)); const m = document.createElement('b'); m.textContent = c.slice(i, i + Q.length); b.append(m, c.slice(i + Q.length)); }
+    else b.textContent = c;
+    b.addEventListener('pointerdown', e => e.preventDefault());
+    b.addEventListener('click', () => { inp.value = c; inp.dispatchEvent(new Event('input', {bubbles: true})); box.hidden = true; inp.blur(); });
+    box.append(b);
+  }
+  box.hidden = false;
+}
+window.__sug = sugiereClientes;
 // Partidas marcadas (pestaña «Marcas» de la hoja): p. ej. las de GRUPO SAN JOSE. Se guardan con esa nota automáticamente.
 let MARCAS = (()=>{ try { return JSON.parse(localStorage.getItem('recuento-marcas')||'{}'); } catch { return {}; } })();
 function ponMarcas(l){ MARCAS = {}; for (const m of l) if (m.partida && m.nota) MARCAS[String(m.partida)] = String(m.nota); try { localStorage.setItem('recuento-marcas', JSON.stringify(MARCAS)); } catch {} }
@@ -1170,6 +1212,9 @@ $('b-torch').addEventListener('click', async () => { const tr = stream?.getVideo
 $('b-foto').addEventListener('click', () => $('f-foto').click());
 $('vista').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b || b.dataset.v===D.vista) return; D.vista = b.dataset.v; if (esDepV()) precargaDep(); D.code=''; $('code').value=''; sinRango(); snap(); render(); });
 for (const [k,id] of [['tipo','d-tipo'],['num','d-num'],['fecha','d-fecha'],['cli','d-cli'],['pzs','d-pzs']]) $(id).addEventListener(id==='d-tipo'?'change':'input', e => { D.dep[k] = e.target.value; if (k==='pzs' && !D.piezas) { D.piezas = e.target.value.replace(/\D/g,''); $('piezas').value = D.piezas; } snap(); pintaLote(); });
+$('d-cli').addEventListener('input', pintaSugCli);
+$('d-cli').addEventListener('focus', pintaSugCli);
+$('d-cli').addEventListener('blur', () => setTimeout(() => { $('sug-cli').hidden = true; }, 150));
 $('b-depscan').addEventListener('click', () => { precargaDep(); SCAN = 'dep'; abrirCamara(); });
 $('b-depfoto').addEventListener('click', () => $('f-depfoto').click());
 $('f-depfoto').addEventListener('change', e => { const f = e.target.files[0]; e.target.value=''; if (f) depDeFoto(f); });
