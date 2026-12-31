@@ -144,7 +144,11 @@ body.dep{--ham:#1d4e89;--ham2:#2f6db5}
 .vista button{height:30px;border-radius:9px;border:1px solid rgba(255,255,255,.5);background:transparent;color:inherit;font:600 15px Barlow,system-ui,sans-serif}
 .vista button[aria-pressed=true]{background:#fff;color:var(--ham)}
 .depcard{border:2px solid var(--ham);border-radius:12px;padding:6px;margin:0 0 6px;background:var(--card)}
-.depf{display:grid;grid-template-columns:1.3fr 1fr 1.3fr .8fr;gap:5px;margin-top:6px}
+/* JC 31-12: fila 1 tipo + fecha (entera), fila 2 cliente, fila 3 notas con la transcripción. Sin Nº ni piezas de etiqueta (pasan a piezas contadas). */
+.depf{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:5px;margin-top:6px}
+#d-num,#d-pzs{display:none}
+body.dep .nota{grid-template-columns:minmax(0,1fr)}
+body.dep .nota textarea{height:auto;min-height:40px}
 .depf input,.depf select{height:34px;border:1px solid var(--line);border-radius:8px;padding:0 6px;font:15px Barlow,system-ui,sans-serif;background:var(--bg);color:var(--ink);min-width:0}
 .depf .ancho{grid-column:1/-1}
 .sug{grid-column:1/-1;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg)}
@@ -246,7 +250,7 @@ body.dep #b-dictar{display:none}
   </div>
 
   <p class="hint" id="preview"></p>
-  <div class="nota"><textarea id="nota" rows="1" placeholder="Nota (opcional)" aria-label="Nota"></textarea><button class="sec" id="b-dictar" type="button">Dictar</button></div>
+  <div class="nota"><textarea id="nota" rows="2" placeholder="Nota (opcional)" aria-label="Nota"></textarea><button class="sec" id="b-dictar" type="button">Dictar</button></div>
   <button class="big save" id="b-save" disabled>Guardar conteo</button>
   <div id="partinfo" class="partinfo" hidden></div>
   <p class="hint" id="hint"></p>
@@ -452,6 +456,24 @@ function casaCliente(leido){
   const pts = [...vistos].map(([k,c]) => { const C = k.split(' '), a = cubre(L,C), b = cubre(C,L); return [c, (b >= .75 || (a >= .8 && b >= .5)) ? (a+b)/2 : 0]; }).sort((x,y)=>y[1]-x[1]);
   return pts[0][1] > 0 && pts[0][1] - (pts[1]?.[1]||0) >= .1 ? pts[0][0] : '';
 }
+// Dictado real en Android (JC 31-12): «Fontpaschinger» se oye «fon patchinger» o «fond patchinger». Se compara por sonido:
+// sin espacios, sch/tch→ch, sin h, v=b, z=s, ll=y, sin letras dobles; y con un trozo del nombre (1 a 3 palabras seguidas).
+const sonido = t => tokCli(t).join('').toLowerCase().replace(/[st]ch/g,'ch').replace(/h/g,'').replace(/v/g,'b').replace(/z/g,'s').replace(/ll/g,'y').replace(/(.)\1+/g,'$1');
+function casaClienteVoz(oido){
+  const o = sonido(oido); if (o.length < 5 || !CLIENTES.length) return '';
+  const pts = [];
+  for (const c of CLIENTES) {
+    const T = tokCli(c); let mejor = 1;
+    for (let i = 0; i < T.length; i++) for (let j = i + 1; j <= Math.min(T.length, i + 3); j++) {
+      const k = sonido(T.slice(i, j).join(' ')); if (k.length < 4) continue;
+      mejor = Math.min(mejor, lev(o, k) / Math.max(o.length, k.length));
+    }
+    pts.push([c, mejor]);
+  }
+  pts.sort((x, y) => x[1] - y[1]);
+  return pts[0][1] <= .2 && (pts[1]?.[1] ?? 1) - pts[0][1] >= .1 ? pts[0][0] : '';
+}
+window.__casaVoz = casaClienteVoz;
 window.__casa = casaCliente; window.__ponClientes = ponClientes;
 function mezcla(){
   if (!servidor) return;
@@ -514,7 +536,7 @@ async function nuevoRecuento(){
 
 /* ---------- pintado ---------- */
 function render(){
-  document.body.classList.toggle('dep', esDepV()); $('depcard').hidden = !esDepV();
+  document.body.classList.toggle('dep', esDepV()); $('depcard').hidden = !esDepV(); { const nd = document.querySelector('.nota'); if (esDepV() ? nd.parentElement !== $('depcard') : nd.parentElement === $('depcard')) esDepV() ? $('depcard').appendChild(nd) : $('b-save').before(nd); }
   for (const b of $('vista').children) b.setAttribute('aria-pressed', b.dataset.v===D.vista);
   for (const [k,id] of [['tipo','d-tipo'],['num','d-num'],['fecha','d-fecha'],['cli','d-cli'],['pzs','d-pzs']]) if (document.activeElement !== $(id)) $(id).value = D.dep[k]||'';
   for (const t of ['contar','lista','stock']) { $('p-'+t).hidden = D.tab!==t; $('t-'+t).setAttribute('aria-selected', D.tab===t); }
@@ -550,13 +572,13 @@ function pintaLote0(){
   const mc = marcaDe(p); if (mc) h += `<div class="marca">${esc(mc)} · se guardará con esta nota</div>`;
   el.innerHTML = h; el.className = 'lote' + (p && !p.error && D.rango ? ' ok' : '');
   const pz = +D.piezas;
-  const depOk = !esDepV() || !!(D.dep.num || D.dep.cli);
+  const depOk = !esDepV() || !!D.dep.cli; // JC 31-12: se quitó el campo Nº; el cliente es obligatorio
   const anioOk = !esDepV() || fechaConAnio(D.dep.fecha);
   $('d-fecha').style.outline = esDepV() && !anioOk ? '2px solid #c62828' : '';
   const ok = p && !p.error && D.rango && Number.isInteger(pz) && pz > 0 && D.local && D.lado && D.fila && depOk && anioOk;
   $('b-save').disabled = !ok;
   // El propio botón dice qué falta (JC 29-12: salía desactivado sin saber por qué)
-  const falta = [!depOk&&'depósito', !anioOk&&(D.dep.fecha ? 'año de la fecha' : 'fecha del depósito'), !D.local&&'local', !D.lado&&'lado', !D.fila&&'fila', !D.rango&&'rango', (!p||p.error)&&'etiqueta', !(Number.isInteger(pz)&&pz>0)&&'piezas'].filter(Boolean);
+  const falta = [!depOk&&'cliente', !anioOk&&(D.dep.fecha ? 'año de la fecha' : 'fecha del depósito'), !D.local&&'local', !D.lado&&'lado', !D.fila&&'fila', !D.rango&&'rango', (!p||p.error)&&'etiqueta', !(Number.isInteger(pz)&&pz>0)&&'piezas'].filter(Boolean);
   $('b-save').textContent = ok ? 'Guardar conteo' : 'Falta: ' + falta.join(', ');
   const pr = $('preview');
   if (p && !p.error && D.rango && pz>0 && S.stock) { const id = lotePyme(D.rango,p), st = stockDe(id)??0, n2 = contadoDe(id)+pz; pr.innerHTML = `Al guardar: contado ${n2} · diferencia <b style="color:${difColor(n2-st)}">${dif(n2-st)}</b>`; } else pr.textContent = '';
@@ -1236,9 +1258,9 @@ $('b-save').addEventListener('click', async () => {
   const rep = actuales().find(c => c.codigo === p.digits);
   if (rep && !(await pregunta(`Esta misma etiqueta ya se usó a las ${hora(rep.ts)} (${rep.piezas} piezas, ${rep.local||'sin local'} ${rep.lado||''} fila ${rep.fila||'—'}). Puede que ese bastidor ya esté contado. ¿Guardar igualmente?`, 'Guardar igualmente'))) return;
   const extra = esDepV() ? {modo:'deposito', depNum:D.dep.num, depTipo:D.dep.tipo, depFecha:D.dep.fecha, depCliente:D.dep.cli, depPiezas:D.dep.pzs} : {};
-  const c = await guardarConteo({...extra, recuento:S.cfg.recuento, local:D.local, lado:D.lado, fila:D.fila, nota:conMarca([$('nota').value.trim(), esDepV() && D.dep.dictado ? `Dictado: «${D.dep.dictado}»` : ''].filter(Boolean).join(' · '), marcaDe(p)), rango:D.rango, lotePyme:id, codigo:p.digits, piezas:pz, ts:Date.now()});
+  const c = await guardarConteo({...extra, recuento:S.cfg.recuento, local:D.local, lado:D.lado, fila:D.fila, nota:conMarca($('nota').value.trim(), marcaDe(p)), rango:D.rango, lotePyme:id, codigo:p.digits, piezas:pz, ts:Date.now()});
   if (!c) return;
-  D.code=''; D.piezas=''; $('code').value=''; $('piezas').value=''; $('nota').value=''; snap(); render();
+  D.code=''; D.piezas=''; $('code').value=''; $('piezas').value=''; $('nota').value = esDepV() && D.dep.dictado ? notaDictado() : ''; snap(); render(); // en Depósitos la transcripción sigue para las demás partidas del mismo depósito
   toast(`Guardado: ${pz} piezas en ${id}`, false, () => borrarConteo(c.id));
 });
 document.addEventListener('click', async e => {
@@ -1285,14 +1307,17 @@ function numerosEnLetra(t){
 }
 function parseDictado(txt){
   let t = ' ' + String(txt||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\bsetiembre\b/g,'septiembre').replace(/\bprimero\b/g,'1') + ' ';
-  t = ' ' + numerosEnLetra(t.replace(/[,;:]/g,' ').trim()) + ' ';
+  // Android escribe «dieciséis-8-2026», «8:26» o «patchinger72»: se separan guiones, dos puntos, barras y números pegados a letras.
+  t = t.replace(/(\d)\.(\d)/g, '$1 - $2').replace(/[\-:\/]/g, ' - ').replace(/([a-z])(\d)/g, '$1 $2').replace(/(\d)([a-z])/g, '$1 $2');
+  t = ' ' + numerosEnLetra(t.replace(/[,;]/g,' ').trim()) + ' ';
   t = t.replace(/\b(guion|guiones|barra|barras|raya|menos)\b/g, '-').replace(/\b(punto)\b/g, '.');
   const o = {};
   if (/\breserv/.test(t)) o.tipo = 'RESERVA'; else if (/\bdeposit/.test(t)) o.tipo = 'DEPOSITO';
   t = t.replace(/\b(reservas?|depositos?)\b/g, ' ');
   // Piezas primero: número seguido de piezas/jamones/unidades
   let m;
-  if ((m = t.match(/\b(\d{1,4})\s*(piezas?|jamones?|pzs?|unidades)\b/))) { o.pzs = String(+m[1]); t = t.replace(m[0], ' '); }
+  // «jamones» solo vale como piezas al final («72 jamones»): en «26 jamones peiro» es parte del cliente.
+  if ((m = t.match(/\b(\d{1,4})\s*(piezas?|pzs?|unidades)\b/) || t.match(/\b(\d{1,4})\s*(jamon(?:es)?)\s*$/))) { o.pzs = String(+m[1]); t = t.replace(m[0], ' '); }
   const dos = n => String(n).padStart(2,'0');
   // JC 31-12: el año es importante: si no se dicta NO se deduce; la fecha queda «16/08/» y no deja guardar hasta completarlo.
   const anio = (y) => y ? (y < 100 ? 2000 + y : y) : '';
@@ -1311,14 +1336,16 @@ function parseDictado(txt){
   if (!o.pzs && (m = t.match(/\b(\d{1,4})\b(?!.*\b\d)/))) { o.pzs = String(+m[1]); t = t.replace(m[0], ' '); }
   const resto = t.replace(/\b(cliente|de|del|la|el|los|las|y|con|para|fecha|piezas?|jamones?)\b/g, ' ').replace(/[\-\/.]/g, ' ').replace(/\s+/g, ' ').trim();
   o.texto = resto;
-  if (resto) { const exacto = casaCliente(resto); const l = sugiereClientes(resto); o.cli = exacto || (l.length === 1 ? l[0] : ''); o.opciones = l; }
+  if (resto) { const exacto = casaCliente(resto); const l = sugiereClientes(resto); o.cli = exacto || (l.length === 1 ? l[0] : '') || casaClienteVoz(resto); o.opciones = l; }
   return o;
 }
 window.__dicta = parseDictado;
+function notaDictado(){ return `Dictado: «${D.dep.dictado}»`; }
 function fechaConAnio(f){ return /^\s*\d{1,2}\s*[\/.\-]\s*\d{1,2}\s*[\/.\-]\s*(\d{4}|\d{2})\s*$/.test(f || ''); }
 function aplicaDictado(txt){
   const o = parseDictado(txt);
   D.dep = {...(D.dep||{}), num: '', tipo: o.tipo || '', fecha: o.fecha || '', cli: o.cli || '', pzs: o.pzs || '', dictado: txt};
+  $('nota').value = notaDictado();
   D.code = ''; $('code').value = ''; D.piezas = o.pzs || ''; $('piezas').value = D.piezas;
   snap(); render();
   const falta = ['tipo','fecha','cli','pzs'].filter(k=>k==='fecha' ? !fechaConAnio(D.dep.fecha) : !D.dep[k]).map(k=>({tipo:'tipo',fecha: D.dep.fecha ? 'EL AÑO de la fecha' : 'fecha',cli:'cliente',pzs:'piezas'}[k]));
