@@ -192,6 +192,8 @@ input.code{height:46px;margin-top:6px!important}
 #p-contar .save{height:44px;margin-top:6px;font-size:20px}
 .last{margin-top:14px}
 @media(prefers-reduced-motion:no-preference){.prog i,.lrow .bar i{transition:width .3s}}
+/* JC 31-12: en Depósitos el Dictar de notas se confundía con el de la etiqueta y lo dictado acababa en Notas: solo queda el de la etiqueta */
+body.dep #b-dictar{display:none}
 </style>
 </head>
 <body>
@@ -213,7 +215,7 @@ input.code{height:46px;margin-top:6px!important}
 <main class="wrap">
 <section id="p-contar">
   <div class="depcard" id="depcard" hidden>
-    <div class="scanrow" style="grid-template-columns:minmax(0,1fr) auto auto"><button class="big" id="b-depscan">Escanear</button><button class="sec" id="b-depfoto">Foto</button><button class="sec" id="b-depdicta" type="button">Dictar</button></div>
+    <div class="scanrow" style="grid-template-columns:minmax(0,1fr) auto auto"><button class="big" id="b-depscan">Escanear</button><button class="sec" id="b-depfoto">Foto</button><button class="sec" id="b-depdicta" type="button">🎤 Dictar</button></div>
     <input id="d-dicta" autocomplete="off" placeholder="Dicta con el micrófono del teclado: Reserva 16/08/2026 Fontpaschinger 72 piezas" aria-label="Dictar la etiqueta" hidden style="width:100%;height:36px;margin-top:6px;box-sizing:border-box">
     <input type="file" id="f-depfoto" accept="image/*" capture="environment" hidden>
     <div class="depf">
@@ -1321,6 +1323,7 @@ function aplicaDictado(txt){
   snap(); render();
   const falta = ['tipo','fecha','cli','pzs'].filter(k=>k==='fecha' ? !fechaConAnio(D.dep.fecha) : !D.dep[k]).map(k=>({tipo:'tipo',fecha: D.dep.fecha ? 'EL AÑO de la fecha' : 'fecha',cli:'cliente',pzs:'piezas'}[k]));
   if (!o.cli && o.texto) { const c = $('d-cli'); c.value = o.texto; c.focus(); pintaSugCli(); }
+  llamar('dictado', {texto: txt, tipo: D.dep.tipo, fecha: D.dep.fecha, cli: D.dep.cli, pzs: D.dep.pzs, falta: falta.join(', '), ua: navigator.userAgent}).catch(()=>{});
   toast(`Oído: «${txt}». ${falta.length ? 'Falta: ' + falta.join(', ') + (falta.includes('cliente') && o.opciones?.length ? ' (elige el cliente en la lista)' : ' (complétalo a mano)') + '. ' : ''}Compruébalo y escanea la etiqueta del jamón.`, true);
 }
 // JC 31-12: la transcripción del dictado se guarda en Notas de cada partida de ese depósito, por si hay algún error.
@@ -1336,7 +1339,7 @@ const sinFin = t => t.replace(/\bfin\b.*$/i, '').trim();
 function verDictado(escuchando){
   const b = $('b-depdicta'), i = $('d-dicta');
   b.setAttribute('aria-pressed', escuchando ? 'true' : 'false');
-  b.textContent = escuchando ? 'Escuchando… (di FIN)' : 'Dictar';
+  b.textContent = escuchando ? 'Escuchando… (di FIN)' : '🎤 Dictar';
   b.style.background = escuchando ? '#c62828' : ''; b.style.color = escuchando ? '#fff' : '';
   if (escuchando) { i.hidden = false; i.readOnly = true; i.value = textoDictado() || 'Habla ahora: tipo, fecha, cliente y piezas… y di FIN'; }
 }
@@ -1344,7 +1347,7 @@ function acabaDictado(){
   if (dictaAcabado) return; dictaAcabado = true; clearTimeout(dictaSilencio); dictaSilencio = null; clearTimeout(dictaCierre);
   const t = sinFin(textoDictado());
   pitido(440); recDep = null; verDictado(false); const i = $('d-dicta'); i.hidden = true; i.readOnly = false;
-  if (t) aplicaDictado(t); else toast('No se oyó nada. Vuelve a pulsar Dictar.');
+  if (t) aplicaDictado(t); else { toast('No se oyó nada. Vuelve a pulsar Dictar.'); llamar('dictado', {texto: '(no se oyó nada) ' + textoDictado(), ua: navigator.userAgent}).catch(()=>{}); }
 }
 function arrancaDictado(){
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
