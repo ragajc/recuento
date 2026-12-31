@@ -549,10 +549,12 @@ function pintaLote0(){
   el.innerHTML = h; el.className = 'lote' + (p && !p.error && D.rango ? ' ok' : '');
   const pz = +D.piezas;
   const depOk = !esDepV() || !!(D.dep.num || D.dep.cli);
-  const ok = p && !p.error && D.rango && Number.isInteger(pz) && pz > 0 && D.local && D.lado && D.fila && depOk;
+  const anioOk = !esDepV() || fechaConAnio(D.dep.fecha);
+  $('d-fecha').style.outline = esDepV() && !anioOk ? '2px solid #c62828' : '';
+  const ok = p && !p.error && D.rango && Number.isInteger(pz) && pz > 0 && D.local && D.lado && D.fila && depOk && anioOk;
   $('b-save').disabled = !ok;
   // El propio botón dice qué falta (JC 29-12: salía desactivado sin saber por qué)
-  const falta = [!depOk&&'depósito', !D.local&&'local', !D.lado&&'lado', !D.fila&&'fila', !D.rango&&'rango', (!p||p.error)&&'etiqueta', !(Number.isInteger(pz)&&pz>0)&&'piezas'].filter(Boolean);
+  const falta = [!depOk&&'depósito', !anioOk&&(D.dep.fecha ? 'año de la fecha' : 'fecha del depósito'), !D.local&&'local', !D.lado&&'lado', !D.fila&&'fila', !D.rango&&'rango', (!p||p.error)&&'etiqueta', !(Number.isInteger(pz)&&pz>0)&&'piezas'].filter(Boolean);
   $('b-save').textContent = ok ? 'Guardar conteo' : 'Falta: ' + falta.join(', ');
   const pr = $('preview');
   if (p && !p.error && D.rango && pz>0 && S.stock) { const id = lotePyme(D.rango,p), st = stockDe(id)??0, n2 = contadoDe(id)+pz; pr.innerHTML = `Al guardar: contado ${n2} · diferencia <b style="color:${difColor(n2-st)}">${dif(n2-st)}</b>`; } else pr.textContent = '';
@@ -1005,7 +1007,7 @@ function ponDep(code, votos){
   D.dep = {num: String(code).replace(/\D/g,'').replace(/^0+/,''), tipo: ganador(votos.tipo), fecha: ganador(votos.fecha), cli: ganador(votos.cli), pzs: ganador(votos.pzs, true)};
   D.code = ''; $('code').value = ''; D.piezas = D.dep.pzs || ''; $('piezas').value = D.piezas; sinRango();
   snap(); render();
-  const falta = ['tipo','fecha','cli','pzs'].filter(k=>!D.dep[k]).map(k=>({tipo:'tipo',fecha:'fecha',cli:'cliente',pzs:'piezas'}[k]));
+  const falta = ['tipo','fecha','cli','pzs'].filter(k=>k==='fecha' ? !fechaConAnio(D.dep.fecha) : !D.dep[k]).map(k=>({tipo:'tipo',fecha: D.dep.fecha ? 'EL AÑO de la fecha' : 'fecha',cli:'cliente',pzs:'piezas'}[k]));
   toast(`${D.dep.tipo==='RESERVA'?'Reserva':'Depósito'}${D.dep.num?' '+D.dep.num:''} leído${falta.length ? '. No pude leer: ' + falta.join(', ') + ' (complétalo a mano)' : ''}. Compruébalo y escanea ahora la etiqueta del jamón.`, true);
 }
 async function depEnVivo(code){
@@ -1290,7 +1292,8 @@ function parseDictado(txt){
   let m;
   if ((m = t.match(/\b(\d{1,4})\s*(piezas?|jamones?|pzs?|unidades)\b/))) { o.pzs = String(+m[1]); t = t.replace(m[0], ' '); }
   const dos = n => String(n).padStart(2,'0');
-  const anio = (y, mes, d) => { if (y) return y < 100 ? 2000 + y : y; const h = new Date(), a = h.getFullYear(); return new Date(a, mes-1, d) > h ? a - 1 : a; };
+  // JC 31-12: el año es importante: si no se dicta NO se deduce; la fecha queda «16/08/» y no deja guardar hasta completarlo.
+  const anio = (y) => y ? (y < 100 ? 2000 + y : y) : '';
   const S = '\\s*[\\/\\-.]?\\s*';
   const Y = '(20\\s?\\d{2}|\\d{2})';
   // día mes año con números: 16/08/2026, 16-8-26, 16 8 26, 16 08 20 26, 16 - 8 (sin año)
@@ -1298,10 +1301,10 @@ function parseDictado(txt){
   const reMes = new RegExp('(?:^|\\s)(\\d{1,2})\\s+(?:de\\s+)?(' + MESES.join('|') + ')(?:\\s+(?:de\\s+|del\\s+)?' + Y + ')?(?=\\s|$)');
   if ((m = t.match(reMes))) {
     const mes = MESES.indexOf(m[2]) + 1, y = m[3] ? +m[3].replace(/\s/g,'') : 0;
-    o.fecha = `${dos(m[1])}/${dos(mes)}/${anio(y, mes, +m[1])}`; t = t.replace(m[0], ' ');
+    o.fecha = `${dos(m[1])}/${dos(mes)}/${anio(y)}`; t = t.replace(m[0], ' ');
   } else if ((m = t.match(reNum)) && +m[1] >= 1 && +m[1] <= 31 && +m[2] >= 1 && +m[2] <= 12) {
     const y = m[3] ? +m[3].replace(/\s/g,'') : 0;
-    o.fecha = `${dos(m[1])}/${dos(m[2])}/${anio(y, +m[2], +m[1])}`; t = t.replace(m[0], ' ');
+    o.fecha = `${dos(m[1])}/${dos(m[2])}/${anio(y)}`; t = t.replace(m[0], ' ');
   }
   if (!o.pzs && (m = t.match(/\b(\d{1,4})\b(?!.*\b\d)/))) { o.pzs = String(+m[1]); t = t.replace(m[0], ' '); }
   const resto = t.replace(/\b(cliente|de|del|la|el|los|las|y|con|para|fecha|piezas?|jamones?)\b/g, ' ').replace(/[\-\/.]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -1310,12 +1313,13 @@ function parseDictado(txt){
   return o;
 }
 window.__dicta = parseDictado;
+function fechaConAnio(f){ return /^\s*\d{1,2}\s*[\/.\-]\s*\d{1,2}\s*[\/.\-]\s*(\d{4}|\d{2})\s*$/.test(f || ''); }
 function aplicaDictado(txt){
   const o = parseDictado(txt);
   D.dep = {...(D.dep||{}), num: '', tipo: o.tipo || '', fecha: o.fecha || '', cli: o.cli || '', pzs: o.pzs || '', dictado: txt};
   D.code = ''; $('code').value = ''; D.piezas = o.pzs || ''; $('piezas').value = D.piezas;
   snap(); render();
-  const falta = ['tipo','fecha','cli','pzs'].filter(k=>!D.dep[k]).map(k=>({tipo:'tipo',fecha:'fecha',cli:'cliente',pzs:'piezas'}[k]));
+  const falta = ['tipo','fecha','cli','pzs'].filter(k=>k==='fecha' ? !fechaConAnio(D.dep.fecha) : !D.dep[k]).map(k=>({tipo:'tipo',fecha: D.dep.fecha ? 'EL AÑO de la fecha' : 'fecha',cli:'cliente',pzs:'piezas'}[k]));
   if (!o.cli && o.texto) { const c = $('d-cli'); c.value = o.texto; c.focus(); pintaSugCli(); }
   toast(`Oído: «${txt}». ${falta.length ? 'Falta: ' + falta.join(', ') + (falta.includes('cliente') && o.opciones?.length ? ' (elige el cliente en la lista)' : ' (complétalo a mano)') + '. ' : ''}Compruébalo y escanea la etiqueta del jamón.`, true);
 }
