@@ -39,7 +39,12 @@ h2{font:700 20px/1.1 "Barlow Condensed",sans-serif;margin:18px 0 8px}
 .rangos button{height:60px!important;font-size:28px!important}
 .rangos button{height:52px;border-radius:12px;border:2px solid var(--line);background:var(--card);font:700 24px "Barlow Condensed",sans-serif}
 .rangos button[aria-pressed=true]{background:var(--ham);border-color:var(--ham);color:#fff}
-.scanrow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px}
+.scanrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+#depcard .scanrow{grid-template-columns:minmax(0,1fr) auto auto}
+.respaldo{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px;align-items:center;margin-top:8px;font-size:13px;color:var(--muted,#777)}
+.respaldo .code{height:38px!important;font-size:16px!important;padding:0 8px!important;margin:0!important}
+.respaldo .sec{height:38px!important;min-height:38px!important;padding:0 8px!important;font-size:13px!important;font-weight:600}
+.respaldo .code{letter-spacing:normal!important}
 .big{height:58px;border-radius:14px;border:0;background:var(--ham);color:#fff;font:700 21px "Barlow Condensed",sans-serif;padding:0 16px}
 .sec{height:58px;border-radius:14px;border:2px solid var(--ham);background:none;color:var(--ink);font:600 17px "Barlow Condensed",sans-serif;padding:0 14px}
 .ghost{height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 14px}
@@ -199,7 +204,7 @@ input.code{height:46px;margin-top:6px!important}
 /* JC 31-12: en Depósitos el Dictar de notas se confundía con el de la etiqueta y lo dictado acababa en Notas: solo queda el de la etiqueta */
 body.dep #b-dictar{display:none}
 /* JC 31-12: tres botones por fila (Escanear, Foto, Dictar): textos en una línea en un móvil de 360 px */
-#b-depscan,#b-scan{font-size:15px;white-space:nowrap;padding-left:4px;padding-right:4px}
+#b-depscan{font-size:15px;white-space:nowrap;padding-left:4px;padding-right:4px}
 #b-depdicta,#b-pardicta,#b-foto,#b-depfoto{padding-left:8px;padding-right:8px}
 </style>
 </head>
@@ -239,10 +244,10 @@ body.dep #b-dictar{display:none}
   <div class="scanrow" id="scanrow">
     <button class="big" id="b-scan">Escanear etiqueta</button>
     <button class="sec" id="b-foto">Foto</button>
-    <button class="sec" id="b-pardicta" type="button">🎤 Dictar</button>
   </div>
   <input type="file" id="f-foto" accept="image/*" capture="environment" hidden>
-  <input class="code" id="code" inputmode="numeric" autocomplete="off" placeholder="o teclea el código" style="margin-top:8px" aria-label="Código de barras">
+  <!-- JC 31-12: el escaneo no tiene error; teclear o dictar es solo el respaldo cuando falla. Por eso van en una línea pequeña debajo. -->
+  <div class="respaldo"><span>Si falla el escaneo:</span><input class="code" id="code" inputmode="numeric" autocomplete="off" placeholder="código" aria-label="Código de barras"><button class="sec" id="b-pardicta" type="button">🎤 Voz</button></div>
 
   <div class="lote" id="lote"></div>
 
@@ -893,7 +898,7 @@ async function rangoEnVivo(code){
   if (rg === 'duda') rg = null;
   const seguia = scanning; cerrarCamara();
   if (D.code !== code) return;
-  if (rg) { D.rango = rg; snap(); render(); toast('Etiqueta leída. Rango ' + rg + ' leído de la etiqueta: compruébalo.', true); }
+  if (rg) { D.rango = rg; D.rangoSrc = 'auto'; snap(); render(); toast('Etiqueta leída. Rango ' + rg + ' leído de la etiqueta: compruébalo.', true); }
   else toast(seguia ? 'Etiqueta leída. Rango no claro: elígelo a mano.' : 'Etiqueta leída. Elige el rango.', true);
 }
 function cerrarCamara(){ SCAN = 'trazas'; $('cam').classList.remove('txt'); scanning = false; stream?.getTracks().forEach(t=>t.stop()); stream = null; $('video').srcObject = null; $('cam').hidden = true; }
@@ -958,7 +963,7 @@ async function votaRango(L, votos, intentos, final){
   return final && k.length === 1 ? +k[0] : null;
 }
 window.__rango = (img, L) => rangoDeImagen({src:img, ...L}); // para pruebas
-function sinRango(){ D.rango = null; snap(); render(); } // lectura nueva: el rango anterior no vale hasta leerlo o elegirlo (JC 29-12)
+function sinRango(){ D.rango = null; D.rangoSrc = ''; snap(); render(); } // lectura nueva: el rango anterior no vale hasta leerlo o elegirlo (JC 29-12)
 async function leeRango(L, img){
   sinRango();
   try {
@@ -966,7 +971,7 @@ async function leeRango(L, img){
     if (!Z) { toast('Etiqueta leída. No veo el rango: elígelo a mano.'); return; }
     const codeAntes = D.code, rg = await rangoDeImagen(Z);
     if (D.code !== codeAntes) return;
-    if (rg) { D.rango = rg; snap(); render(); toast('Etiqueta leída. Rango ' + rg + ' leído de la etiqueta: compruébalo.', true); }
+    if (rg) { D.rango = rg; D.rangoSrc = 'auto'; snap(); render(); toast('Etiqueta leída. Rango ' + rg + ' leído de la etiqueta: compruébalo.', true); }
     else toast('Etiqueta leída. Rango no claro: elígelo a mano.');
   } catch { toast('Etiqueta leída. El lector de rango no cargó: elige el rango a mano.'); }
 }
@@ -1128,7 +1133,7 @@ async function depDeFoto(f){
 }
 window.__parseDep = parseDep; window.__dep = async (img) => { SCAN='dep'; LAST=null; const r = await decodeSource(img, img.naturalWidth, img.naturalHeight, false); SCAN='trazas'; if (typeof r!=='string') return null; const z = recorteDep(LAST); return {code:r, votos: await leeDep(z, {}, [0,4,-4,8,-8])}; }; // para pruebas
 function leido(v){
-  D.code = String(v).replace(/\D/g,''); $('code').value = D.code;
+  D.code = String(v).replace(/\D/g,''); $('code').value = D.code; D.codeSrc = 'scan';
   try { navigator.vibrate?.(80); } catch {}
   pintaLote(); snap();
   if (!D.piezas) setTimeout(()=>$('piezas').focus(), 50);
@@ -1157,15 +1162,15 @@ async function descargar(nombre, data){
 const hoy = () => { const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
 
 /* ---------- borrador que sobrevive a recargas ---------- */
-function snap(){ try { localStorage.setItem(LS+'-draft', JSON.stringify({vista:D.vista, dep:D.dep, rango:D.rango, code:D.code, piezas:D.piezas, local:D.local, lado:D.lado, fila:D.fila, tab:D.tab})); } catch {} }
-function restore(o){ if (!o) return; if (o.vista==='depositos') D.vista='depositos'; if (o.dep) D.dep = {...D.dep, ...o.dep}; Object.assign(D, {rango:RANGOS.includes(o.rango)?o.rango:null, code:o.code||'', piezas:o.piezas||'', local:LOCALES.includes(o.local)?o.local:'', lado:o.lado||'', fila:o.fila||'', tab:['contar','lista','stock'].includes(o.tab)?o.tab:'contar'}); $('code').value=D.code; $('piezas').value=D.piezas; $('local').value=D.local; $('fila').value=D.fila; }
+function snap(){ try { localStorage.setItem(LS+'-draft', JSON.stringify({vista:D.vista, dep:D.dep, rango:D.rango, code:D.code, piezas:D.piezas, local:D.local, lado:D.lado, fila:D.fila, tab:D.tab, codeSrc:D.codeSrc, rangoSrc:D.rangoSrc})); } catch {} }
+function restore(o){ if (!o) return; if (o.vista==='depositos') D.vista='depositos'; if (o.dep) D.dep = {...D.dep, ...o.dep}; Object.assign(D, {rango:RANGOS.includes(o.rango)?o.rango:null, code:o.code||'', piezas:o.piezas||'', local:LOCALES.includes(o.local)?o.local:'', lado:o.lado||'', fila:o.fila||'', codeSrc:o.codeSrc||'', rangoSrc:o.rangoSrc||'', tab:['contar','lista','stock'].includes(o.tab)?o.tab:'contar'}); $('code').value=D.code; $('piezas').value=D.piezas; $('local').value=D.local; $('fila').value=D.fila; }
 $('local').innerHTML = '<option value="">Local…</option>' + LOCALES.map(l=>`<option>${l}</option>`).join('');
 try { restore(JSON.parse(localStorage.getItem(LS+'-draft'))); } catch {}
 
 /* ---------- eventos ---------- */
 for (const t of ['contar','lista','stock']) $('t-'+t).addEventListener('click', () => { D.tab = t; snap(); render(); });
-$('rangos').addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (!b) return; D.rango = +b.dataset.r; snap(); render(); });
-$('code').addEventListener('input', e => { D.code = e.target.value; pintaLote(); snap(); });
+$('rangos').addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (!b) return; D.rango = +b.dataset.r; D.rangoSrc = 'mano'; snap(); render(); });
+$('code').addEventListener('input', e => { D.code = e.target.value; D.codeSrc = 'mano'; pintaLote(); snap(); });
 $('piezas').addEventListener('input', e => { D.piezas = e.target.value.replace(/\D/g,''); e.target.value = D.piezas; pintaLote(); snap(); });
 $('local').addEventListener('change', e => { D.local = e.target.value; snap(); pintaLote(); });
 $('lado').addEventListener('click', e => { const b = e.target.closest('[data-lado]'); if (!b) return; D.lado = b.dataset.lado; snap(); render(); });
@@ -1262,7 +1267,7 @@ $('b-save').addEventListener('click', async () => {
   const rep = p.digits.length > 8 && actuales().find(c => c.codigo === p.digits); // un código dictado (8 cifras) es la partida, no una etiqueta concreta
   if (rep && !(await pregunta(`Esta misma etiqueta ya se usó a las ${hora(rep.ts)} (${rep.piezas} piezas, ${rep.local||'sin local'} ${rep.lado||''} fila ${rep.fila||'—'}). Puede que ese bastidor ya esté contado. ¿Guardar igualmente?`, 'Guardar igualmente'))) return;
   const extra = esDepV() ? {modo:'deposito', depNum:D.dep.num, depTipo:D.dep.tipo, depFecha:D.dep.fecha, depCliente:D.dep.cli, depPiezas:D.dep.pzs} : {};
-  const c = await guardarConteo({...extra, recuento:S.cfg.recuento, local:D.local, lado:D.lado, fila:D.fila, nota:conMarca($('nota').value.trim(), marcaDe(p)), rango:D.rango, lotePyme:id, codigo:p.digits, piezas:pz, ts:Date.now()});
+  const c = await guardarConteo({...extra, recuento:S.cfg.recuento, local:D.local, lado:D.lado, fila:D.fila, nota:conMarca($('nota').value.trim(), marcaDe(p)), origen:origenDato(), rango:D.rango, lotePyme:id, codigo:p.digits, piezas:pz, ts:Date.now()});
   if (!c) return;
   D.code=''; D.piezas=''; $('code').value=''; $('piezas').value=''; $('nota').value = esDepV() && D.dep.dictado ? notaDictado() : ''; snap(); render(); // en Depósitos la transcripción sigue para las demás partidas del mismo depósito
   toast(`Guardado: ${pz} piezas en ${id}`, false, () => borrarConteo(c.id));
@@ -1363,8 +1368,8 @@ function parseDictadoPartida(txt){
 window.__dictaPar = parseDictadoPartida;
 function aplicaDictadoPartida(txt){
   const o = parseDictadoPartida(txt);
-  if (o.rango) D.rango = o.rango;
-  if (o.partida) { D.code = o.partida.slice(0,4) + '000' + o.partida[4]; $('code').value = D.code; }
+  if (o.rango) { D.rango = o.rango; D.rangoSrc = 'voz'; }
+  if (o.partida) { D.code = o.partida.slice(0,4) + '000' + o.partida[4]; $('code').value = D.code; D.codeSrc = 'voz'; }
   if (o.pzs) { D.piezas = o.pzs; $('piezas').value = o.pzs; }
   const n = `Dictado partida: «${txt}»`;
   $('nota').value = esDepV() && D.dep.dictado ? notaDictado() + ' · ' + n : n;
@@ -1372,6 +1377,13 @@ function aplicaDictadoPartida(txt){
   const falta = [!D.rango && 'rango', !o.partida && 'partida'].filter(Boolean);
   llamar('dictado', {texto: txt, tipo: 'PARTIDA ' + (D.rango && o.partida ? D.rango + '.' + o.partida : ''), pzs: o.pzs || '', falta: [o.error, ...falta].filter(Boolean).join(', '), ua: navigator.userAgent}).catch(()=>{});
   toast(`Oído: «${txt}». ` + (o.error ? `Ojo: ${o.error}. ` : '') + (falta.length ? 'Falta: ' + falta.join(', ') + '.' : `Partida ${D.rango}.${o.partida}: pon las piezas y guarda.`), true);
+}
+// JC 31-12: de dónde sale la partida de cada conteo (columna «Origen» en recuentos y cotejos).
+function origenDato(){
+  if (D.codeSrc === 'voz') return 'Entrada por voz';
+  if (D.codeSrc === 'mano') return 'Entrada a mano';
+  if (D.codeSrc === 'scan') return D.rangoSrc === 'auto' ? 'Escaneo completo' : 'Escaneo con rango a mano';
+  return 'Desconocido';
 }
 function notaDictado(){ return `Dictado: «${D.dep.dictado}»`; }
 function fechaConAnio(f){ return /^\s*\d{1,2}\s*[\/.\-]\s*\d{1,2}\s*[\/.\-]\s*(\d{4}|\d{2})\s*$/.test(f || ''); }
@@ -1401,7 +1413,7 @@ function verDictado(escuchando){
   const b = $(dictaModo === 'par' ? 'b-pardicta' : 'b-depdicta'), i = $('d-dicta');
   if (escuchando && i.previousElementSibling !== b.parentElement) b.parentElement.after(i);
   b.setAttribute('aria-pressed', escuchando ? 'true' : 'false');
-  b.textContent = escuchando ? 'Escuchando… (di FIN)' : '🎤 Dictar';
+  b.textContent = escuchando ? 'Escuchando… (di FIN)' : (dictaModo === 'par' ? '🎤 Voz' : '🎤 Dictar');
   b.style.background = escuchando ? '#c62828' : ''; b.style.color = escuchando ? '#fff' : '';
   if (escuchando) { i.hidden = false; i.readOnly = true; i.value = textoDictado() || (dictaModo === 'par' ? 'Habla ahora: rango 3, partida 2 5 3 0 1… y di FIN' : 'Habla ahora: tipo, fecha, cliente y piezas… y di FIN'); }
 }
