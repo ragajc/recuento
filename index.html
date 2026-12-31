@@ -213,7 +213,8 @@ input.code{height:46px;margin-top:6px!important}
 <main class="wrap">
 <section id="p-contar">
   <div class="depcard" id="depcard" hidden>
-    <div class="scanrow"><button class="big" id="b-depscan">Escanear depósito</button><button class="sec" id="b-depfoto">Foto</button></div>
+    <div class="scanrow" style="grid-template-columns:minmax(0,1fr) auto auto"><button class="big" id="b-depscan">Escanear</button><button class="sec" id="b-depfoto">Foto</button><button class="sec" id="b-depdicta" type="button">Dictar</button></div>
+    <input id="d-dicta" autocomplete="off" placeholder="Dicta con el micrófono del teclado: Reserva 16/08/2026 Fontpaschinger 72 piezas" aria-label="Dictar la etiqueta" hidden style="width:100%;height:36px;margin-top:6px;box-sizing:border-box">
     <input type="file" id="f-depfoto" accept="image/*" capture="environment" hidden>
     <div class="depf">
       <select id="d-tipo" aria-label="Depósito o reserva"><option value="">Tipo…</option><option>DEPOSITO</option><option>RESERVA</option></select>
@@ -1250,6 +1251,50 @@ document.addEventListener('change', e => {
   if (tabla && e.target.dataset.campo) { tabla[e.target.dataset.campo] = +e.target.value; pintaMapper(); }
   if (tabla && e.target.id==='m-hoja') prepara(e.target.value);
 });
+// Dictar la etiqueta de depósito (JC 31-12): «Reserva 16/08/2026 Fontpaschinger 72 piezas» (o «16 de agosto», o «72 jamones»).
+const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+function parseDictado(txt){
+  let t = ' ' + String(txt||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\bsetiembre\b/g,'septiembre').replace(/\b(primero|uno)\b/g,'1') + ' ';
+  const o = {};
+  if (/\breserv/.test(t)) o.tipo = 'RESERVA'; else if (/\bdeposit/.test(t)) o.tipo = 'DEPOSITO';
+  t = t.replace(/\b(reservas?|depositos?)\b/g, ' ');
+  const dos = n => String(n).padStart(2,'0');
+  const anio = (y, m, d) => { if (y) return y < 100 ? 2000 + y : y; const h = new Date(), a = h.getFullYear(); return new Date(a, m-1, d) > h ? a - 1 : a; };
+  let m = t.match(/\b(\d{1,2})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(\d{2,4})\b/) || t.match(/\b(\d{1,2})\s+(\d{1,2})\s+(\d{4})\b/);
+  if (m && +m[2] >= 1 && +m[2] <= 12) { o.fecha = `${dos(m[1])}/${dos(m[2])}/${anio(+m[3], +m[2], +m[1])}`; t = t.replace(m[0], ' '); }
+  else if ((m = t.match(new RegExp('\\b(\\d{1,2})\\s+de\\s+(' + MESES.join('|') + ')(?:\\s+(?:de|del)\\s+(\\d{2,4}))?')))) {
+    const mes = MESES.indexOf(m[2]) + 1; o.fecha = `${dos(m[1])}/${dos(mes)}/${anio(m[3] ? +m[3] : 0, mes, +m[1])}`; t = t.replace(m[0], ' ');
+  }
+  if ((m = t.match(/\b(\d{1,4})\s*(piezas?|jamones?|pzs?|unidades)\b/))) { o.pzs = String(+m[1]); t = t.replace(m[0], ' '); }
+  else if ((m = t.match(/\b(\d{1,4})\b(?!.*\b\d)/))) { o.pzs = String(+m[1]); t = t.replace(m[0], ' '); }
+  const resto = t.replace(/\b(cliente|de|del|la|el|los|las|y|con|para|fecha|piezas?|jamones?)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  o.texto = resto;
+  if (resto) { const exacto = casaCliente(resto); const l = sugiereClientes(resto); o.cli = exacto || (l.length === 1 ? l[0] : ''); o.opciones = l; }
+  return o;
+}
+window.__dicta = parseDictado;
+function aplicaDictado(txt){
+  const o = parseDictado(txt);
+  D.dep = {...(D.dep||{}), num: '', tipo: o.tipo || '', fecha: o.fecha || '', cli: o.cli || '', pzs: o.pzs || ''};
+  D.code = ''; $('code').value = ''; D.piezas = o.pzs || ''; $('piezas').value = D.piezas;
+  snap(); render();
+  const falta = ['tipo','fecha','cli','pzs'].filter(k=>!D.dep[k]).map(k=>({tipo:'tipo',fecha:'fecha',cli:'cliente',pzs:'piezas'}[k]));
+  if (!o.cli && o.texto) { const c = $('d-cli'); c.value = o.texto; c.focus(); pintaSugCli(); }
+  toast(`Oído: «${txt}». ${falta.length ? 'Falta: ' + falta.join(', ') + (falta.includes('cliente') && o.opciones?.length ? ' (elige el cliente en la lista)' : ' (complétalo a mano)') + '. ' : ''}Compruébalo y escanea la etiqueta del jamón.`, true);
+}
+let recDep = null;
+$('b-depdicta').addEventListener('click', () => {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition, b = $('b-depdicta');
+  if (recDep) { recDep.stop(); return; }
+  if (!SR) { const i = $('d-dicta'); i.hidden = false; i.value = ''; i.focus(); toast('Pulsa el micrófono del teclado y di, por ejemplo: Reserva 16/08/2026 Fontpaschinger 72 piezas.'); return; }
+  recDep = new SR(); recDep.lang = 'es-ES'; recDep.interimResults = false; recDep.continuous = false;
+  let oido = '';
+  recDep.onresult = e => { oido = [...e.results].map(x=>x[0].transcript).join(' '); };
+  recDep.onerror = e => { toast(e.error==='not-allowed' ? 'El micrófono no está permitido aquí.' : e.error==='no-speech' ? 'No se oyó nada. Vuelve a pulsar Dictar.' : 'No se pudo dictar.'); };
+  recDep.onend = () => { recDep = null; b.setAttribute('aria-pressed','false'); b.textContent = 'Dictar'; if (oido) aplicaDictado(oido); };
+  try { recDep.start(); b.setAttribute('aria-pressed','true'); b.textContent = 'Parar'; toast('Escuchando: di tipo, fecha, cliente y piezas.'); } catch { recDep = null; toast('No se pudo dictar.'); }
+});
+$('d-dicta').addEventListener('change', e => { const v = e.target.value.trim(); if (v) { e.target.hidden = true; aplicaDictado(v); } });
 let rec = null;
 $('b-dictar').addEventListener('click', () => {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
